@@ -365,6 +365,15 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     return function () { cancelled = true }
   }, [student.id])
 
+  // Invoices load with the profile: the Accounts tab's Edit button needs the row
+  // even when the Courses tab was never opened.
+  useEffect(function () {
+    let cancelled = false
+    sb.from('student_invoices').select('*').eq('student_id', student.id).order('created_at', { ascending: false })
+      .then(function (res) { if (!cancelled && res.data) setInvoices(res.data) })
+    return function () { cancelled = true }
+  }, [student.id])
+
   function applyPaid(newPayments) {
     const newPaid = newPayments.reduce(function (s, p) { return s + (p.amount || 0) }, 0)
     setForm(function (f) { return { ...f, fee_paid: newPaid } })
