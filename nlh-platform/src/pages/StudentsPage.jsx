@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { sb } from '../supabase'
 import MoveBatchDialog from '../components/MoveBatchDialog'
 import CoursePicker from '../components/CoursePicker'
@@ -260,6 +260,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   const [changeKit,       setChangeKit]       = useState(null)         // kit items of the level being changed to (null = loading / none picked)
   const [changeKitEx,     setChangeKitEx]     = useState({})           // { item_id: true } unchecked = not handed over
   const [changeSaving,    setChangeSaving]    = useState(false)
+  const changeBusy = useRef(false)   // a second click must not issue the kit again
   const [changeKeepCycle, setChangeKeepCycle] = useState(false)  // mid-cycle level change: keep the current monthly cycle
   const [changeComplete,  setChangeComplete]  = useState(false)  // also record the old level as completed (its certificate)
   const [changeCompleteDate, setChangeCompleteDate] = useState('')
@@ -1165,6 +1166,12 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   }
 
   async function saveChangeLevel() {
+    if (changeBusy.current) return
+    changeBusy.current = true
+    try { await applyChangeLevel() } finally { changeBusy.current = false; setChangeSaving(false) }
+  }
+
+  async function applyChangeLevel() {
     if (!changingEn) return
     const newSkuId = changeSkuId
     if (!newSkuId || newSkuId === changingEn.sku_id) { setChangingEn(null); return }
@@ -1190,7 +1197,6 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     const sameCourse = !!(target && changingEn.skus && target.courses && changingEn.skus.courses && target.courses.group_name === changingEn.skus.courses.group_name)
     const completeOld = changeComplete && sameCourse && !changingEn.completed_at
     const { error } = await sb.from('enrollments').update(patch).eq('id', changingEn.id)
-    setChangeSaving(false)
     if (error) { showToast('Change failed: ' + error.message, 'err'); return }
     const next = localEnrollments.map(function (e) {
       if (e.id !== changingEn.id) return e
