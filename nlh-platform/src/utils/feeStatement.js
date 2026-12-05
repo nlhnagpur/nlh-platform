@@ -42,6 +42,48 @@ function invRef(inv) {
   return { id: inv.id || null, invoice_no: inv.invoice_no || null, invoice_date: dayOf(inv.invoice_date || inv.created_at), total: Number(inv.total) || 0 }
 }
 
+// The invoice line(s) whose edit produced a fee change of `d` at time `at`:
+// [{ inv, item, delta }], or null when no invoice edit explains it.
+function invoiceEdit(invoices, at, d) {
+  const near = function (t) { return Math.abs(new Date(t) - new Date(at)) < 120000 }
+  for (const inv of invoices) {
+    const found = []
+    ;(inv.items || []).forEach(function (x) {
+      if (!x || x.kind !== 'course') return
+      const logged = (x.fee_edits || []).find(function (f) { return near(f.at) })
+      if (logged) found.push({ inv: inv, item: x, delta: Number(logged.delta) || 0 })
+      else if (!x.fee_edits && x.edited_at && near(x.edited_at)) found.push({ inv: inv, item: x, delta: Number(x.amount) - origAmt(x) })
+    })
+    if (!found.length) continue
+    if (found.reduce(function (s, f) { return s + f.delta }, 0) === d) return found
+    const one = found.find(function (f) { return f.delta === d })
+    if (one) return [one]
+  }
+  return null
+}
+
+// A fee typed up and later typed back down (no invoice or renewal behind
+// either change) is a correction, not two entries: both are left out.
+function cancelledOut(events, invoices, enrolments) {
+  const out = new Set()
+  const plain = function (e) {
+    const d = Number(e.delta) || 0
+    if (invoiceEdit(invoices, e.at, d)) return false
+    if (d > 0 && invoices.some(function (i) { return Math.abs(new Date(i.created_at) - new Date(e.at)) < 120000 && origTotal(i) === d })) return false
+    return !(d > 0 && enrolments.some(function (en) { return Number(en.fee_amount) === d && en.cycle_started_at }))
+  }
+  const open = []
+  events.forEach(function (e) {
+    const d = Number(e.delta) || 0
+    if (!d || !plain(e)) return
+    const i = open.findIndex(function (o) { return Number(o.delta) === -d })
+    if (i < 0) { open.push(e); return }
+    out.add(open[i]); out.add(e)
+    open.splice(i, 1)
+  })
+  return out
+}
+
 function monthLabel(y, m0) {
   return new Date(y, m0, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
 }
@@ -99,27 +141,27 @@ export function buildFeeStatement(o) {
 
   // Everything logged after that, up to the receipt date.
   let total = opening
-  events.filter(function (e) { return dayOf(e.at) <= asOf }).forEach(function (e) {
+  const upTo = events.filter(function (e) { return dayOf(e.at) <= asOf })
+  const undone = cancelledOut(upTo, invoices, enrolments)
+  upTo.forEach(function (e) {
     const d = Number(e.delta) || 0
     total += d
-    // A fee change made by editing an invoice's amount: tie it to that course.
-    let editedItem = null
-    let editedInv = null
-    invoices.forEach(function (i) {
-      (i.items || []).forEach(function (x) {
-        if (editedItem || !x || x.kind !== 'course' || !x.edited_at) return
-        if (Math.abs(new Date(x.edited_at) - new Date(e.at)) < 120000 && (Number(x.amount) - origAmt(x)) === d) { editedItem = x; editedInv = i }
-      })
-    })
-    if (editedItem) {
-      if (d < 0) {
-        lines.push({ kind: 'discount', course: editedItem.name || null, label: 'Fee adjustment — ' + (editedItem.name || 'Course'), amount: d, date: dayOf(e.at), invoice: invRef(editedInv) })
-      } else {
+    if (undone.has(e)) return
+    // A fee changed by editing an invoice is simply the fee: it is folded into
+    // that course's own charge, never listed as a separate adjustment.
+    const edits = invoiceEdit(invoices, e.at, d)
+    if (edits) {
+      edits.forEach(function (ed) {
+        const mine = lines.filter(function (l) { return l.invoice && l.invoice.id === ed.inv.id && l.kind !== 'discount' })
+        const base = mine.find(function (l) { return l.course === ed.item.name }) ||
+          (origAmt(ed.item) > 0 ? mine[0] : null)
+        if (base) { base.amount += ed.delta; return }
+        // a course added to an existing invoice has no earlier charge of its own
         lines.push({
-          kind: 'added', course: editedItem.name || null, label: 'Fee adjustment — ' + (editedItem.name || 'Course'),
-          amount: d, date: dayOf(e.at), invoice: invRef(editedInv),
+          kind: 'added', course: ed.item.name || null, label: 'Added: ' + (ed.item.name || 'Course'),
+          amount: ed.delta, date: dayOf(e.at), invoice: invRef(ed.inv),
         })
-      }
+      })
       return
     }
     if (d < 0) {

@@ -5093,7 +5093,7 @@ function StudentReceiptsRegister({ receipts, students, search, centreFilter, sho
 // Edit an invoice (admins): date, notes, each line's course / level and
 // amount, and the kit items given.
 //  • A changed amount moves the student's Fee Total by the difference — logged
-//    like any fee edit and shown on the statement as an adjustment.
+//    like any fee edit; the statement shows only the final fee on that course.
 //  • A changed course / level also changes the student's enrolment to match.
 //  • Kit ticked / quantities are synced to the stock ledger for that enrolment
 //    (items un-ticked are returned to stock, newly ticked ones issued).
@@ -5277,15 +5277,19 @@ function InvoiceEditModal({ invoice, onClose, onSaved }) {
       const prevLines = allItems.filter(function (x) { return x && x.kind === 'course' })
       if (c.isNew) {
         // billed after the invoice was raised: keep the original (nil) amount so
-        // the statement shows it as an adjustment, not a second copy of the invoice
+        // the statement lists it once, when it was added
         item.original_amount = 0
         item.edited_at = at
+        item.fee_edits = [{ at: at, delta: nv }]
         item.period_start = item.period_start || invDay
       } else {
         const prevAmt = prevLines.find(function (x) { return (x.enrollment_id || null) === (c.enrollment_id || null) && x.sku_id === (c.orig_sku || c.sku_id) }) || prevLines[ci]
         if (prevAmt && nv !== Number(prevAmt.amount)) {
           item.original_amount = prevAmt.original_amount != null ? prevAmt.original_amount : prevAmt.amount
           item.edited_at = at
+          // every change is kept, so a second correction folds in like the first
+          const earlier = prevAmt.fee_edits || (prevAmt.edited_at ? [{ at: prevAmt.edited_at, delta: Number(prevAmt.amount) - Number(item.original_amount) }] : [])
+          item.fee_edits = earlier.concat([{ at: at, delta: nv - Number(prevAmt.amount) }])
         }
       }
       nextItems.push(item)
