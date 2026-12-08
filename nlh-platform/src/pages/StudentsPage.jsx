@@ -928,7 +928,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   // (printed at the centre, or issued before sending existed) — clears it
   // from Needs attention without claiming it was emailed or WhatsApped.
   // Open the certificate dialog (same as Actions → Certificate on a course).
-  async function openCertificate() {
+  async function openCertificate(focusId) {
     let centre = centreCache
     if (!centre && student.franchisee_id) {
       const { data } = await sb.from('franchisees')
@@ -937,7 +937,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
       centre = data || null
       setCentreCache(centre)
     }
-    setCertModal({ enrollments: localEnrollments, centre })
+    setCertModal({ enrollments: localEnrollments, focusId: focusId, centre })
   }
   // Open "Mark course complete" for one enrolment (same as Actions → Complete).
   function startComplete(en) {
@@ -2181,7 +2181,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
                     key: 'cert-' + en.id, tone: 'amber',
                     text: <><b>{lbl(en)}</b> was completed{en.completed_at ? ' on ' + fmtDate(String(en.completed_at).slice(0, 10)) : ''} — the certificate hasn't been sent or marked issued.</>,
                     actions: [
-                      { label: '🎓 Send certificate', onClick: openCertificate },
+                      { label: '🎓 Send certificate', onClick: function () { openCertificate(en.id) } },
                       canEdit && { label: '✓ Already issued', onClick: function () { markCertIssued(en) } },
                     ],
                   })
@@ -2677,7 +2677,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
                                   setCompletingEnr(en)
                                 },
                               },
-                              !isDiscontinued && (!isSchool || en.cert_status === 'certified') && {
+                              !isDiscontinued && !!en.completed_at && (!isSchool || en.cert_status === 'certified') && {
                                 key: 'cert', label: en.cert_emailed_at ? '🎓 Re-issue certificate' : '🎓 Certificate',
                                 onClick: async function () {
                                   let centre = centreCache
@@ -2688,7 +2688,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
                                     centre = data || null
                                     setCentreCache(centre)
                                   }
-                                  setCertModal({ enrollments: localEnrollments, centre })
+                                  setCertModal({ enrollments: localEnrollments, focusId: en.id, centre })
                                 },
                               },
                               canEdit && certPending(en) && {
@@ -3210,6 +3210,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
           <StudentCertModal
             student={{ ...student, ...form }}
             enrollments={certModal.enrollments}
+            focusId={certModal.focusId}
             centre={certModal.centre}
             onClose={function () { setCertModal(null) }}
           />

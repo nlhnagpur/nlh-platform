@@ -61,6 +61,6 @@ export function sendFranchiseeCertEmail(franchisee) {
   return sendEmail('franchisee_cert', { franchiseeId: franchisee.id })
 }
 
-export function sendStudentCertEmail(student, enrollment, centre, parentEmail) {
-  return sendEmail('student_cert', { enrollmentId: enrollment.id, parentEmail })
+export function sendStudentCertEmail(student, enrollments, centre, parentEmail) {
+  return sendEmail('student_cert', { enrollmentIds: enrollments.map(function (e) { return e.id }), parentEmail })
 }

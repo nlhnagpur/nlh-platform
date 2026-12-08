@@ -4,6 +4,7 @@ import { showToast } from '../utils'
 import { sendStudentCertEmail } from '../services/email'
 import { toWAPhone, logOutbound, waMsgId, WA_BODIES } from '../services/whatsapp'
 import ModalHeader from './ModalHeader'
+import { certCourses } from '../utils/certOrder'
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -78,15 +79,15 @@ export function printStudentCert(student, selectedEnrollments, centre) {
 
 // ── modal component ────────────────────────────────────────────────────────────
 
-export default function StudentCertModal({ student, enrollments, centre, onClose }) {
-  const allEnrollments = enrollments || []
+export default function StudentCertModal({ student, enrollments, focusId, centre, onClose }) {
+  const allEnrollments = certCourses(enrollments)
   const [previewRef, previewScale] = useFitScale(2000)
 
   const [emailing,   setEmailing]   = useState(false)
   const [emailed,    setEmailed]    = useState(() => allEnrollments.some(e => !!e.cert_emailed_at))
   const [emailInput, setEmailInput] = useState(student.email || '')
   const [showInput,  setShowInput]  = useState(false)
-  const [selectedIds, setSelectedIds] = useState(() => new Set(allEnrollments.map(e => e.id)))
+  const [selectedIds, setSelectedIds] = useState(() => new Set(allEnrollments.filter(e => e.id === focusId).map(e => e.id)))
 
   // WhatsApp state
   const [waSending,   setWaSending]   = useState(false)
@@ -144,7 +145,7 @@ export default function StudentCertModal({ student, enrollments, centre, onClose
     }
     setEmailing(true)
     try {
-      const res = await sendStudentCertEmail(student, selected[0], centre, dest)
+      const res = await sendStudentCertEmail(student, selected, centre, dest)
       if (!res.success) throw new Error(res.error || 'Send failed')
       await sb.from('enrollments')
         .update({ cert_emailed_at: new Date().toISOString() })

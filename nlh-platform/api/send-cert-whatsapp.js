@@ -58,6 +58,13 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Could not load enrollments: ' + (dbErr?.message || 'not found') })
   }
 
+  // Same order as the on-screen preview: by course, then earliest level first.
+  enrollments.sort(function (a, b) {
+    return (a.skus?.courses?.group_name || '').localeCompare(b.skus?.courses?.group_name || '') ||
+      String(a.completed_at || '').slice(0, 10).localeCompare(String(b.completed_at || '').slice(0, 10)) ||
+      (a.skus?.level_name || '').localeCompare(b.skus?.level_name || '', 'en', { numeric: true })
+  })
+
   const student  = enrollments[0].students  || {}
   const centre   = enrollments[0].franchisees || {}
   const isMale   = (student.gender || '').toLowerCase() === 'male'

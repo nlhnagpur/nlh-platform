@@ -11,7 +11,7 @@
 //   welcome              { email, name, role, password }
 //   franchisee_welcome_letter  { franchiseeId }
 //   franchisee_cert      { franchiseeId }
-//   student_cert         { enrollmentId, parentEmail }
+//   student_cert         { enrollmentIds, parentEmail }
 
 import { createClient } from '@supabase/supabase-js'
 import { requireAuth, requireAdmin }  from './_auth.js'
@@ -461,21 +461,23 @@ function buildFranchiseeCert(fr, courseNames) {
   }
 }
 
-function buildStudentCert(student, enrollment, centre) {
+function buildStudentCert(student, enrollments, centre) {
   const studentName = student.full_name || 'Student'
-  const courseName  = enrollment.skus?.courses?.group_name || 'Course'
-  const levelName   = enrollment.skus?.level_name || 'Level'
-  const fullCourse  = courseName + ' — ' + levelName
+  const fullCourse  = enrollments.map(function (e) {
+    const c = e.skus?.courses?.group_name || 'Course'
+    return e.skus?.level_name ? c + ' — ' + e.skus.level_name : c
+  }).join(', ')
   const centreLine  = (centre?.business_name || 'New Learning Horizons') +
                       (centre?.city ? ', ' + centre.city : '')
   const parentLine  = [
-    student.parent_name ? 'S/o. ' + student.parent_name : null,
+    student.parent_name ? ((student.gender || '').toLowerCase() === 'male' ? 'S/o. ' : 'D/o. ') + student.parent_name : null,
     student.city
       ? 'R/o. ' + student.city + (student.country && student.country !== 'India' ? ', ' + student.country : '')
       : null,
   ].filter(Boolean).join(', ')
-  // the day the course was completed, not the day the email goes out
-  const dateStr = dmyDate(enrollment.completed_at || new Date())
+  // the day the course was completed (the latest, when several), not the day the email goes out
+  const done = enrollments.map(function (e) { return e.completed_at ? String(e.completed_at) : '' }).filter(Boolean).sort()
+  const dateStr = dmyDate(done.length ? done[done.length - 1] : new Date())
 
   const certCard =
     '<table width="100%" cellpadding="0" cellspacing="0" style="border:2px solid #89CFF0;border-radius:12px;background:linear-gradient(135deg,#E8F4FD,#C8E6F8);margin:20px 0">' +
@@ -627,18 +629,26 @@ export default async function handler(req, res) {
       }
 
       case 'student_cert': {
-        const { enrollmentId, parentEmail } = data
-        if (!enrollmentId || !parentEmail) return res.status(400).json({ error: 'enrollmentId and parentEmail required' })
+        const { enrollmentId, enrollmentIds, parentEmail } = data
+        // enrollmentId alone: a page still open from before several courses could be sent
+        const ids = Array.isArray(enrollmentIds) && enrollmentIds.length ? enrollmentIds : (enrollmentId ? [enrollmentId] : [])
+        if (!ids.length || !parentEmail) return res.status(400).json({ error: 'enrollmentIds and parentEmail required' })
 
-        const { data: enrollment, error: enErr } = await sb
+        const { data: rows, error: enErr } = await sb
           .from('enrollments')
           .select('*, students(*), skus(level_name, courses(group_name)), franchisees(business_name, city)')
-          .eq('id', enrollmentId)
-          .single()
-        if (enErr || !enrollment) return res.status(400).json({ error: 'Enrollment not found: ' + (enErr?.message || '') })
+          .in('id', ids)
+        if (enErr || !rows || rows.length !== ids.length) return res.status(400).json({ error: 'Enrollment not found: ' + (enErr?.message || '') })
+        if (rows.some(function (r) { return r.student_id !== rows[0].student_id })) return res.status(400).json({ error: 'A certificate covers one student only' })
+        // by course, then earliest level first — as on screen
+        rows.sort(function (a, b) {
+          return (a.skus?.courses?.group_name || '').localeCompare(b.skus?.courses?.group_name || '') ||
+            String(a.completed_at || '').slice(0, 10).localeCompare(String(b.completed_at || '').slice(0, 10)) ||
+            (a.skus?.level_name || '').localeCompare(b.skus?.level_name || '', 'en', { numeric: true })
+        })
 
         to = parentEmail
-        const t = buildStudentCert(enrollment.students || {}, enrollment, enrollment.franchisees)
+        const t = buildStudentCert(rows[0].students || {}, rows, rows[0].franchisees)
         subject = t.subject; htmlContent = t.html; toName = t.toName
         break
       }
