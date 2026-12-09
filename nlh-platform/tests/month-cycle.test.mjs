@@ -135,3 +135,14 @@ test('payroll: a renewed child\'s first month is still paid (anchor = course sta
   const after = days.filter(function (d) { return d >= cutDay && d.startsWith('2026-11') }).length
   assert.equal(nov.open.ciCount, after)                               // the month started by the renewal is not due yet
 })
+
+test('November 2026 regression: Parth 13/22, Ayesha 14/22, Mariya 22/22 (renewal start dates drive the months)', () => {
+  const pr = ['2026-09-07','2026-09-08','2026-09-09','2026-09-10','2026-09-12','2026-09-14','2026-09-15','2026-09-16','2026-09-17','2026-09-18','2026-09-19','2026-09-21','2026-09-22','2026-09-23','2026-09-24','2026-09-25','2026-09-26','2026-09-28','2026-09-29','2026-09-30','2026-10-01','2026-10-03','2026-10-05','2026-10-06','2026-10-07','2026-10-08','2026-10-09','2026-10-10','2026-10-12','2026-10-14','2026-10-15','2026-10-16','2026-10-17','2026-10-18','2026-10-19','2026-10-21','2026-10-22','2026-10-23','2026-10-24','2026-10-28','2026-10-29','2026-10-30','2026-10-31','2026-11-02','2026-11-06','2026-11-10','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20']
+  const pc = pr.filter(function (d) { return d >= '2026-10-21' })
+  const p = monthPayItems({ all: pr, ci: pc, anchor: '2026-09-07', cuts: ['2026-10-09', '2026-11-18'], month: '2026-11', stillTeaching: true })
+  assert.equal(p.items.length, 1); assert.equal(p.items[0].count, 13); assert.equal(p.items[0].completedOn, '2026-11-17')
+  assert.equal(p.open.ciCount, 3)
+  const h = ['2026-10-20','2026-10-21','2026-10-22','2026-10-24','2026-10-26','2026-10-27','2026-10-28','2026-10-29','2026-10-30','2026-10-31','2026-11-02','2026-11-03','2026-11-04','2026-11-06','2026-11-13','2026-11-14','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-21','2026-11-23','2026-11-24']
+  const m = monthPayItems({ all: h, ci: h, anchor: '2026-10-19', cuts: ['2026-11-25'], month: '2026-11', stillTeaching: true })
+  assert.equal(m.items.length, 1); assert.equal(m.items[0].count, 22)
+})

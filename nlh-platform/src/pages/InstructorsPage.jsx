@@ -308,7 +308,16 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
             var a = String(e.enrolled_at || e.cycle_started_at || '').slice(0, 10)
             if (a && (!childAnchorMap[k] || a < childAnchorMap[k])) childAnchorMap[k] = a
             var cs = String(e.cycle_started_at || '').slice(0, 10)
-            if (cs && (!childCutMap[k] || cs > childCutMap[k])) childCutMap[k] = cs
+            if (cs) (childCutMap[k] = childCutMap[k] || []).push(cs)
+          })
+          // every renewal the child has had starts a new month on its recorded start date
+          var { data: invRows } = await sb.from('student_invoices').select('items').in('student_id', studentIds)
+          ;(invRows || []).forEach(function (inv) {
+            ;(inv.items || []).forEach(function (it) {
+              var k = it && it.enrollment_id ? enrKeyById[it.enrollment_id] : ''
+              var ps = it && it.cycle === 'renewal' && it.period_start ? String(it.period_start).slice(0, 10) : ''
+              if (k && ps) (childCutMap[k] = childCutMap[k] || []).push(ps)
+            })
           })
           Object.keys(childAnchorMap).forEach(function (k) { if (childAnchorMap[k] < rangeStart) rangeStart = childAnchorMap[k] })
           Object.keys(rosterMap).forEach(function (bid) {
@@ -1765,7 +1774,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                   var stillTeaching = !ciGoneNow && Object.keys(payrollRoster).some(function (b2) {
                     return (payrollRoster[b2] || []).some(function (x) { return x.student_id === en.student_id && x.course === en.course && !x.completionOnly && !x.removed_at && !x.completed_at })
                   })
-                  var res = monthPayItems({ all: cd.all, ci: cd.ci, hours: cd.hours, anchor: payrollChildAnchors[ck] || '', cutAt: payrollChildCuts[ck] || '', month: payrollMonth, stillTeaching: stillTeaching })
+                  var res = monthPayItems({ all: cd.all, ci: cd.ci, hours: cd.hours, anchor: payrollChildAnchors[ck] || '', cuts: payrollChildCuts[ck] || [], month: payrollMonth, stillTeaching: stillTeaching })
                   var levelEntries = []
                   Object.keys(payrollRoster).forEach(function (b3) {
                     ;(payrollRoster[b3] || []).forEach(function (x) {

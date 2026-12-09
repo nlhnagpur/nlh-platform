@@ -81,16 +81,23 @@ export function monthBlocks(dates, anchor, size) {
 //   `open` is the child's running month (not yet at 22), for the "not due yet" note.
 export function monthPayItems(ctx) {
   const c = ctx || {}
-  const cut = d10(c.cutAt), first = d10(c.anchor)
-  if (cut && first && cut > first) {
-    const lo = function (d) { return d10(d) < cut }
-    // classes after a finished month but before the renewal belong to the NEXT month: they carry forward into it
-    const lead = monthBlocks((c.all || []).filter(lo), first)
-    const carryFrom = lead.blocks.length && lead.open ? lead.open.start : ''
-    const inBefore = function (d) { return d10(d) < (carryFrom || cut) }
-    const before = monthPayItems({ ...c, cutAt: '', closeOpen: !carryFrom, all: (c.all || []).filter(inBefore), ci: (c.ci || []).filter(inBefore) })
-    const after = monthPayItems({ ...c, cutAt: '', anchor: carryFrom || cut, all: (c.all || []).filter(function (d) { return !inBefore(d) }), ci: (c.ci || []).filter(function (d) { return !inBefore(d) }) })
-    return { items: before.items.concat(after.items), open: after.open }
+  const first = d10(c.anchor)
+  // renewal start dates (`cuts`, plus the stored `cutAt`): each starts a new month; classes after a finished month and before the
+  // next renewal are free; a month cut short by an early renewal is paid pro-rata in the month of its last class
+  const starts = uniqSorted([first].concat(c.cuts || [], [c.cutAt])).filter(function (d) { return d >= first })
+  if (first && starts.length > 1) {
+    let items = [], open = null
+    starts.forEach(function (st, i) {
+      const last = i === starts.length - 1
+      const en = last ? '9999-12-31' : starts[i + 1]
+      const inSeg = function (d) { return d10(d) >= st && d10(d) < en }
+      const segAll = (c.all || []).filter(inSeg)
+      const done = monthBlocks(segAll, st).blocks.length > 0
+      const r = monthPayItems({ ...c, cuts: [], cutAt: '', anchor: st, closeOpen: !last && !done, dropRemainder: !last && done, all: segAll, ci: (c.ci || []).filter(inSeg) })
+      items = items.concat(r.items)
+      if (last) open = r.open
+    })
+    return { items: items, open: open }
   }
   const ci = uniqSorted(c.ci)
   const hours = c.hours || {}
@@ -112,7 +119,8 @@ export function monthPayItems(ctx) {
     const mine = res.open.dates.filter(function (d) { return ci.includes(d) })
     if (mine.length) open = { start: res.open.start, count: res.open.count, ciCount: mine.length }
     const stop = !!(c.closeOpen || c.stillTeaching === false)
-    if (stop && mine.length && mine[mine.length - 1].slice(0, 7) === c.month) add(res.open.dates, null)
+    if (c.dropRemainder) open = null
+    else if (stop && mine.length && mine[mine.length - 1].slice(0, 7) === c.month) add(res.open.dates, null)
     if (stop) open = null
   }
   return { items: items, open: open }
