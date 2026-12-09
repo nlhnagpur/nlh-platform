@@ -1777,7 +1777,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                   var merged = []
                   res.items.forEach(function (it) {
                     var last = merged[merged.length - 1]
-                    if (last && cd.ci.filter(function (d) { return d > last.to && d < it.from }).length === 0) {
+                    if (last && last.count + it.count <= it.total && cd.ci.filter(function (d) { return d > last.to && d < it.from }).length === 0) {
                       merged[merged.length - 1] = { from: last.from, to: it.to, count: last.count + it.count, weighted: last.weighted + it.weighted, total: it.total, complete: last.complete && it.complete, spill: it.spill, completedOn: it.completedOn }
                     } else merged.push(it)
                   })
@@ -1789,6 +1789,15 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                       meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: it.to, count: it.count, weighted: it.weighted, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
                     })
                   })
+                  if (res.open && res.open.ciCount > 0 && !res.items.length) {
+                    // the month is not complete: shown with its sessions so far, paid ₹0 — the classes carry forward to the month it completes in
+                    var openDates = cd.ci.filter(function (d) { return d >= res.open.start })
+                    calcLines.push({
+                      key: 'mon:' + ck + ':open', label: en.student, amount: 0,
+                      detail: en.course + ' · month not completed: ' + res.open.count + ' of 22 sessions attended so far · nothing is paid until the 22nd; these sessions carry forward',
+                      meta: { kind: 'month', notDue: true, course: en.course, sid: 'present:' + ck, from: openDates[0] || res.open.start, to: openDates[openDates.length - 1] || res.open.start, count: res.open.ciCount, childCount: res.open.count, weighted: 0, total: 22, rate: rate, levels: [] },
+                    })
+                  }
                   if (res.open) monthOpenList.push({ name: en.student, count: res.open.count, ciCount: res.open.ciCount, accrued: 0 })
                 })
               })

@@ -198,6 +198,7 @@ export function recountLine(line, from, to, ctx) {
     const ci = countInRange(bd.ci, from, to)
     return { ...line, meta: { ...m, from: from, to: to, count: ci }, amount: Math.round(ci * (m.hours || 1) * (m.rate || 0)) }
   }
+  if (m.kind === 'month' && m.notDue) return { ...line, meta: { ...m, from: from, to: to }, amount: 0 }
   if (m.kind === 'month') {
     const bd = (c.shareDates || {})[m.sid] || { all: [], ci: [] }
     const inRange = uniqSorted(bd.ci).filter(function (d) { return (!from || d >= String(from).slice(0, 10)) && (!to || d <= String(to).slice(0, 10)) })
