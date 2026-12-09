@@ -201,7 +201,8 @@ export function recountLine(line, from, to, ctx) {
   if (m.kind === 'month' && m.notDue) return { ...line, meta: { ...m, from: from, to: to }, amount: 0 }
   if (m.kind === 'month') {
     const bd = (c.shareDates || {})[m.sid] || { all: [], ci: [] }
-    const inRange = uniqSorted(bd.ci).filter(function (d) { return (!from || d >= String(from).slice(0, 10)) && (!to || d <= String(to).slice(0, 10)) })
+    const stop = m.blockTo && to && String(to) > m.blockTo ? m.blockTo : to      // the line shows the payroll end date; the month's own last class still limits what is counted
+    const inRange = uniqSorted(bd.ci).filter(function (d) { return (!from || d >= String(from).slice(0, 10)) && (!stop || d <= String(stop).slice(0, 10)) })
     const weighted = inRange.reduce(function (s, d) { return s + (Number((bd.hours || {})[d]) > 0 ? Number(bd.hours[d]) : 1) }, 0)
     return { ...line, meta: { ...m, from: from, to: to, count: inRange.length, weighted: weighted }, amount: monthSharePay(m.rate, weighted, m.total) }
   }
@@ -317,7 +318,8 @@ export function levelStartDate(completions, focus, courseStarted) {
 function monthParts(line, ctx) {
   const m = line.meta
   const sd = ((ctx.shareDates || {})[m.sid] || {}).ci
-  const d = uniqSorted(sd || []).filter(function (x) { return (!m.from || x >= String(m.from).slice(0, 10)) && (!m.to || x <= String(m.to).slice(0, 10)) })
+  const end = m.blockTo && m.to && String(m.to) > m.blockTo ? m.blockTo : m.to
+  const d = uniqSorted(sd || []).filter(function (x) { return (!m.from || x >= String(m.from).slice(0, 10)) && (!end || x <= String(end).slice(0, 10)) })
   const lv = m.levels || []
   const ok = lv.length > 0 && lv.reduce(function (t, x) { return t + x.count }, 0) === d.length
   return { dates: d, levels: ok ? lv : null, count: d.length || m.count }

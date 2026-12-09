@@ -10,6 +10,7 @@ export const PAYROLL_ACTIONS = {
   month_in_progress: 'A month is 22 attended sessions, paid in full (with the classes carried from earlier months) in the month the 22nd is reached. These children are part-way through one, so nothing is due for them yet.',
   leaving_pro_rata: 'These children are part-way through a level. The leaving CI is paid for the classes they took (the share of the course completed under them); the takeover CI is paid the rest at completion. Adjust the amounts if you agreed something different.',
   cycle_in_progress: 'Nothing to do now. A cycle is paid when it completes (25 classes), or pro-rata if the student leaves. It will appear as a line in the month it started.',
+  data_dates: 'Fix the record named (Students → the child → batches / renewals), then reopen this month: the calculation follows those dates, so a wrong date gives wrong pay.',
   posted_differs: 'This month is already posted to the accounts, so nothing changes automatically. If the new calculation is right, reopen the month (until it is paid) or post the difference as an adjustment next month.',
 }
 
@@ -62,6 +63,7 @@ export function payrollCheckIssues(input) {
   if ((input.monthOpen || []).length) {
     add('info', 'month_in_progress', 'Not due yet: ' + input.monthOpen.map(function (x) { return x.name + ' ' + x.count + ' of 22' }).join(', ') + '.')
   }
+  ;(input.dataIssues || []).forEach(function (x) { add('warn', 'data_dates', x.name + ': ' + x.message) })
   if ((input.levelInProgress || 0) > 0) {
     add('info', 'leaving_pro_rata', name + ' has left: ' + input.levelInProgress + ' child' + (input.levelInProgress !== 1 ? 'ren are' : ' is') + ' part-way through a level and ' + (input.levelInProgress !== 1 ? 'are' : 'is') + ' paid pro-rata for the classes taken.')
   }

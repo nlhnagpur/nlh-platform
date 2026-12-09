@@ -17,6 +17,7 @@ import CiLeavesDialog from '../components/CiLeavesDialog'
 import { statusChangeBlock } from '../utils/ciLeave'
 import PayrollCheckPanel from '../components/PayrollCheckPanel'
 import { payrollCheckIssues } from '../utils/payrollCheck'
+import { childDateIssues } from '../utils/payrollData'
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -83,6 +84,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
   const [payrollActiveStudents, setPayrollActiveStudents] = useState({}) // batchId → students on the roster this month
   const [payrollChildPresent, setPayrollChildPresent] = useState({})   // child|programme → { all, ci } sessions the child ATTENDED (the 22-session month)
   const [payrollChildAnchors, setPayrollChildAnchors] = useState({})   // child|programme → the day their first 22-class month starts
+  const [payrollDataIssues, setPayrollDataIssues] = useState([])       // date problems in the records payroll relies on
   const [payrollChildCuts, setPayrollChildCuts] = useState({})         // child|programme → the stored start of their current month (latest renewal)
   const [payrollChildDates, setPayrollChildDates] = useState({})   // child|programme → { all, ci } class dates across ALL their batches
   const [payrollSubs, setPayrollSubs] = useState([])               // classes this CI took as a substitute, with the batch's programme and size
@@ -225,6 +227,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
       var batchDatesMap = {}      // batchId → dates of classes held / taken by this CI, to re-count when a student's dates are edited
       var childDatesMap = {}      // child|programme → class dates across every batch the child was on
       var childAnchorMap = {}     // child|programme → the day their first month starts (enrolment / cycle start)
+      var enrInfo = {}, renewalsByEnr = {}, dataIssueList = []
       var childCutMap = {}        // child|programme → the stored start of their current month (the latest renewal)
       var childPresentMap = {}    // child|programme → the sessions they attended, across every batch
       var enrKeyById = {}         // enrolment id → child|programme
@@ -300,10 +303,11 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
           })
           // a child's 22-class months run from the day their first enrolment in the programme started
           var { data: enrAll } = await sb.from('enrollments')
-            .select('id, student_id, enrolled_at, cycle_started_at, skus(courses(group_name))').in('student_id', studentIds)
+            .select('id, student_id, enrolled_at, cycle_started_at, students(full_name), skus(courses(group_name))').in('student_id', studentIds)
           ;(enrAll || []).forEach(function (e) {
             var k = childKey(e.student_id, e.skus && e.skus.courses && e.skus.courses.group_name)
             enrKeyById[e.id] = k
+            enrInfo[e.id] = { name: (e.students && e.students.full_name) || 'A student', course: e.skus && e.skus.courses && e.skus.courses.group_name, enrolled_at: e.enrolled_at, cycle_started_at: e.cycle_started_at }
             // the first month starts when the course began — NOT at the latest renewal, which would drop every class before it
             var a = String(e.enrolled_at || e.cycle_started_at || '').slice(0, 10)
             if (a && (!childAnchorMap[k] || a < childAnchorMap[k])) childAnchorMap[k] = a
@@ -317,6 +321,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
               var k = it && it.enrollment_id ? enrKeyById[it.enrollment_id] : ''
               var ps = it && it.cycle === 'renewal' && it.period_start ? String(it.period_start).slice(0, 10) : ''
               if (k && ps) (childCutMap[k] = childCutMap[k] || []).push(ps)
+              if (k && ps) (renewalsByEnr[it.enrollment_id] = renewalsByEnr[it.enrollment_id] || []).push(ps)
             })
           })
           Object.keys(childAnchorMap).forEach(function (k) { if (childAnchorMap[k] < rangeStart) rangeStart = childAnchorMap[k] })
@@ -334,7 +339,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
         // Each CI is paid at their own rate for the classes they took of the child, out of all the child had.
         if (studentIds.length) {
           var { data: memAll } = await sb.from('batch_students')
-            .select('batch_id, assigned_at, removed_at, enrollments!inner(student_id, completed_at, skus(courses(group_name)))')
+            .select('enrollment_id, batch_id, assigned_at, removed_at, batches(name), enrollments!inner(student_id, completed_at, skus(courses(group_name)))')
             .in('enrollments.student_id', studentIds)
           var memBatchIds = Array.from(new Set((memAll || []).map(function (m) { return m.batch_id })))
           var childSess = memBatchIds.length ? await fetchAllRows(function (from, to) {
@@ -361,6 +366,18 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
             })
             ;(attRows || []).forEach(function (a) { var k = enrKeyById[a.enrollment_id]; if (k) (presentIds[k] = presentIds[k] || new Set()).add(a.session_id) })
           }
+          // dates payroll relies on, checked child by child (see utils/payrollData.js)
+          var sessById = {}
+          ;(childSess || []).forEach(function (x) { sessById[x.id] = x })
+          var attByEnr = {}
+          ;(attRows || []).forEach(function (a) { var x = sessById[a.session_id]; if (x) (attByEnr[a.enrollment_id] = attByEnr[a.enrollment_id] || []).push({ batch_id: x.batch_id, date: x.session_date }) })
+          var memByEnr = {}
+          ;(memAll || []).forEach(function (m) { (memByEnr[m.enrollment_id] = memByEnr[m.enrollment_id] || []).push({ batch_id: m.batch_id, batch: m.batches && m.batches.name, assigned_at: m.assigned_at, removed_at: m.removed_at }) })
+          Object.keys(enrInfo).forEach(function (eid) {
+            childDateIssues({ enrolment: enrInfo[eid], memberships: memByEnr[eid] || [], attended: attByEnr[eid] || [], renewals: renewalsByEnr[eid] || [] }).forEach(function (x) {
+              dataIssueList.push({ name: enrInfo[eid].name + (enrInfo[eid].course ? ' (' + enrInfo[eid].course + ')' : ''), message: x.message })
+            })
+          })
           Object.keys(memByChild).forEach(function (k) {
             childDatesMap[k] = childShareDates(memByChild[k], childSess, instructor.id)
             childPresentMap[k] = childShareDates(memByChild[k], childSess, instructor.id, presentIds[k] || new Set(), hoursByBatch)
@@ -444,6 +461,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
       setPayrollChildDates(childDatesMap)
       setPayrollChildAnchors(childAnchorMap)
       setPayrollChildCuts(childCutMap)
+      setPayrollDataIssues(dataIssueList)
       setPayrollChildPresent(childPresentMap)
       setPayrollSubs(subList)
       setPayrollOverride(ovRow || null)
@@ -1794,8 +1812,8 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                     var itemDates = cd.ci.filter(function (d) { return d >= it.from && d <= it.to })
                     calcLines.push({
                       key: 'mon:' + ck + ':' + it.from, label: en.student, amount: monthSharePay(rate, it.weighted, it.total),
-                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions)' + (it.weighted !== it.count ? ' · 2-hour classes count twice' : '') + ' · ' + (it.complete ? 'paid in full, 22nd session reached ' + fmtDate(it.completedOn) : (stillTeaching ? 'month ended at the renewal, paid pro-rata for the sessions taken' : 'the CI left, paid pro-rata for the sessions taken')) + (it.carried ? ' · includes ' + it.carried + ' carried from earlier months' : ''),
-                      meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: it.to, count: it.count, weighted: it.weighted, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
+                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions)' + (it.weighted !== it.count ? ' · 2-hour classes count twice' : '') + ' · ' + (it.complete ? 'paid in full, 22nd session reached ' + fmtDate(it.completedOn) : (stillTeaching ? 'month ended at the renewal, paid pro-rata for the sessions taken' : (ciGoneNow ? 'the CI left, paid pro-rata for the sessions taken' : 'child is no longer on this batch, month stopped, paid pro-rata for the sessions taken'))) + (it.carried ? ' · includes ' + it.carried + ' carried from earlier months' : ''),
+                      meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: payTo, blockTo: it.to, count: it.count, weighted: it.weighted, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
                     })
                   })
                   if (res.open && res.open.ciCount > 0 && !res.items.length) {
@@ -1804,7 +1822,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                     calcLines.push({
                       key: 'mon:' + ck + ':open', label: en.student, amount: 0,
                       detail: en.course + ' · month not completed: ' + res.open.count + ' of 22 sessions attended so far · nothing is paid until the 22nd; these sessions carry forward',
-                      meta: { kind: 'month', notDue: true, course: en.course, sid: 'present:' + ck, from: openDates[0] || res.open.start, to: openDates[openDates.length - 1] || res.open.start, count: res.open.ciCount, childCount: res.open.count, weighted: 0, total: 22, rate: rate, levels: [] },
+                      meta: { kind: 'month', notDue: true, course: en.course, sid: 'present:' + ck, from: openDates[0] || res.open.start, to: payTo, blockTo: openDates[openDates.length - 1] || res.open.start, count: res.open.ciCount, childCount: res.open.count, weighted: 0, total: 22, rate: rate, levels: [] },
                     })
                   }
                   if (res.open) monthOpenList.push({ name: en.student, count: res.open.count, ciCount: res.open.ciCount, accrued: 0 })
@@ -1867,7 +1885,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
               var usedCourses = Array.from(new Set(perSessionRows.concat(perStudentRows, perStudentMonthRows).map(function (x) { return x.course }).filter(Boolean).concat(Object.keys(monthCourses))))
               var checkIssues = payrollCheckIssues({
                 month: payrollMonth, ciName: instructor.full_name, classesTaken: payrollSessions.length, classPay: classPay,
-                unmatched: unmatched, appts: payrollAppts, usedCourses: usedCourses, inProgress: payrollCycle.inProgress, subs: subSummary, levelInProgress: levelPartCount, monthOpen: monthOpenList, run: payrollRun, calcTotal: calcTotal,
+                unmatched: unmatched, appts: payrollAppts, usedCourses: usedCourses, inProgress: payrollCycle.inProgress, subs: subSummary, levelInProgress: levelPartCount, monthOpen: monthOpenList, dataIssues: payrollDataIssues, run: payrollRun, calcTotal: calcTotal,
               })
 
               if (perSessionRows.length === 0 && monthlyRows.length === 0 && perStudentRows.length === 0 && perStudentMonthRows.length === 0 && Object.keys(monthCourses).length === 0 && payrollCycle.rows.length === 0 && payrollCycle.inProgress.length === 0 && payrollSubs.length === 0 && conveyance === 0 && officeSalary === 0 && incentive === 0 && misc === 0) {
