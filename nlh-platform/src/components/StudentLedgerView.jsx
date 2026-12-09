@@ -41,28 +41,14 @@ export default function StudentLedgerView({ studentId, reloadKey, onPrintInvoice
   const rows = filtered.slice(curPage * PAGE_SIZE, curPage * PAGE_SIZE + PAGE_SIZE)
   const balance = data.balance
 
-  const card = { padding: '12px 16px', borderRadius: 10, background: 'var(--bg2,#f5f4f0)', minWidth: 130, flex: '1 1 130px' }
-  const lbl = { font: '600 10px var(--font)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }
+  // totals sit at the foot of the statement: what is shown (all entries, or the filtered ones), not just this page
+  const sumDebit = filtered.reduce(function (t, x) { return t + (x.debit || 0) }, 0)
+  const sumCredit = filtered.reduce(function (t, x) { return t + (x.credit || 0) }, 0)
+  const closing = category === 'all' ? balance : sumDebit - sumCredit
+  const foot = { font: '700 13px var(--mono)', textAlign: 'right', borderTop: '2px solid var(--border2, #d8d5cc)', background: 'var(--bg2,#f5f4f0)' }
 
   return (
     <div style={{ padding: 20 }}>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <div style={card}>
-          <div style={lbl}>Total charged</div>
-          <div style={{ font: '700 18px var(--mono)' }}>₹{fmtAmt(data.totalDebit)}</div>
-        </div>
-        <div style={card}>
-          <div style={lbl}>Paid + adjusted</div>
-          <div style={{ font: '700 18px var(--mono)', color: 'var(--green,#1D7A4F)' }}>₹{fmtAmt(data.totalCredit)}</div>
-        </div>
-        <div style={Object.assign({}, card, { background: balance > 0 ? 'var(--red-bg,#fef2f2)' : 'var(--purple-bg,#EDE9FF)' })}>
-          <div style={lbl}>{balance > 0 ? 'Balance due' : 'Balance'}</div>
-          <div style={{ font: '700 18px var(--mono)', color: balance > 0 ? 'var(--red,#dc2626)' : 'var(--purple)' }}>
-            {balance > 0 ? '₹' + fmtAmt(balance) : '✓ Cleared'}
-          </div>
-        </div>
-      </div>
-
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <select value={category} onChange={function (e) { setCategory(e.target.value) }}
           style={{ font: '500 12px var(--font)', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border2, #d8d5cc)' }}>
@@ -85,8 +71,8 @@ export default function StudentLedgerView({ studentId, reloadKey, onPrintInvoice
                   <th>Date</th>
                   <th>Description</th>
                   <th>Reference</th>
-                  <th style={{ textAlign: 'right' }}>Charged</th>
-                  <th style={{ textAlign: 'right' }}>Paid / adj.</th>
+                  <th style={{ textAlign: 'right' }}>Debit</th>
+                  <th style={{ textAlign: 'right' }}>Credit</th>
                   <th style={{ textAlign: 'right' }}>Balance</th>
                   <th></th>
                 </tr>
@@ -138,6 +124,17 @@ export default function StudentLedgerView({ studentId, reloadKey, onPrintInvoice
                   )
                 })}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3} style={Object.assign({}, foot, { textAlign: 'left', font: '700 12px var(--font)' })}>Total{category !== 'all' ? ' (filtered)' : ''}</td>
+                  <td style={Object.assign({}, foot, { color: 'var(--red,#dc2626)' })}>₹{fmtAmt(sumDebit)}</td>
+                  <td style={Object.assign({}, foot, { color: 'var(--green,#1D7A4F)' })}>₹{fmtAmt(sumCredit)}</td>
+                  <td style={Object.assign({}, foot, { color: closing > 0 ? 'var(--red,#dc2626)' : 'var(--purple)' })}>
+                    {closing > 0 ? '₹' + fmtAmt(closing) + ' Dr' : closing < 0 ? '₹' + fmtAmt(-closing) + ' Cr' : '✓ Nil'}
+                  </td>
+                  <td style={foot}></td>
+                </tr>
+              </tfoot>
             </table>
           </div>
           {totalPages > 1 && (

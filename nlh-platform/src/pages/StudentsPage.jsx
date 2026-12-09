@@ -3752,6 +3752,8 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
   }
   const [coupon, setCoupon] = useState(null)   // { coupon_id, code, discount }
   const [saving, setSaving] = useState(false)
+  const saveBusy = useRef(false)          // a double click must not admit the child twice
+  const [result, setResult] = useState(null)   // after saving: what was done, what failed, what to do next
   const [sendWAEnroll, setSendWAEnroll] = useState(true)
 
   useEffect(function () {
@@ -3925,8 +3927,11 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
     if (to10Digit(form.phone).length !== 10) { showToast('Enter a valid 10-digit mobile number (no country code)', 'warn'); return }
     if (!form.email.trim() || !form.email.includes('@')) { showToast('Parent email address is required', 'warn'); return }
     if (!form.franchisee_id) { showToast('Please select a centre', 'warn'); return }
+    if (saveBusy.current) return
+    saveBusy.current = true
 
     setSaving(true)
+    const problems = []     // steps that failed after the student was created — shown on the result screen, never silent
     const tempPass = genTempPass()
 
     try {
@@ -3957,7 +3962,7 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
         discount_amount: couponDiscount,
       }).select().single()
 
-      if (stErr) { showToast('Failed to create student: ' + stErr.message, 'err'); setSaving(false); return }
+      if (stErr) { showToast('Failed to create student: ' + stErr.message, 'err'); setSaving(false); saveBusy.current = false; return }
 
       // NOTE: the coupon is applied to the admission (stored on the student) but
       // not redeemed/locked here — it locks when the first fee payment is
@@ -3974,7 +3979,8 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
           franchisee_id: form.franchisee_id,
           enrolled_at: startAt,
         } })
-        const { data: inserted } = await sb.from('enrollments').insert(enrollRows).select('id, sku_id, fee_amount')
+        const { data: inserted, error: enrInsErr } = await sb.from('enrollments').insert(enrollRows).select('id, sku_id, fee_amount')
+        if (enrInsErr) problems.push('Courses could not be added: ' + enrInsErr.message)
         enrData = inserted || []
         // an edited rate is what the enrolment is billed at too
         for (const e of enrData) {
@@ -4005,14 +4011,18 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
         })
         const subtotal = lines.filter(function (l) { return l.kind === 'course' }).reduce(function (s, l) { return s + l.amount }, 0)
         const disc = couponDiscount || 0
-        await sb.from('student_invoices').insert({
+        const { error: invInsErr } = await sb.from('student_invoices').insert({
           student_id: st.id, franchisee_id: form.franchisee_id || null,
           enrollment_id: enrData.length === 1 ? enrData[0].id : null,
           invoice_date: form.registered_at || new Date().toISOString().slice(0, 10), items: lines,
           subtotal: subtotal, discount: disc, coupon_code: coupon?.code || null,
           total: Math.max(0, subtotal - disc), amount_paid: 0, status: (subtotal - disc) > 0 ? 'unpaid' : 'paid',
         })
-        if (stockRows.length) await sb.from('stock_ledger').insert(stockRows)
+        if (invInsErr) problems.push('The invoice could not be created: ' + invInsErr.message)
+        if (stockRows.length) {
+          const { error: stkInsErr } = await sb.from('stock_ledger').insert(stockRows)
+          if (stkInsErr) problems.push('The kit could not be deducted from stock: ' + stkInsErr.message)
+        }
       }
 
       // Assign batches (or create new ones) for each selected SKU
@@ -4039,11 +4049,12 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
             sessions_done:  0,
             instructor_assigned_at: new Date().toISOString().slice(0, 10),
           }).select('id').single()
-          if (bErr) { showToast('Batch create failed for ' + sku.level_name + ': ' + bErr.message, 'warn'); continue }
+          if (bErr) { problems.push('The batch for ' + (sku.level_name || 'the course') + ' could not be created: ' + bErr.message); continue }
           batchId = newBatch.id
         }
 
-        await sb.from('batch_students').insert({ batch_id: batchId, enrollment_id: enrollment.id, assigned_at: startAt })
+        const { error: bsInsErr } = await sb.from('batch_students').insert({ batch_id: batchId, enrollment_id: enrollment.id, assigned_at: startAt })
+        if (bsInsErr) problems.push('The batch could not be assigned for ' + (sku.level_name || 'the course') + ': ' + bsInsErr.message)
       }
 
       // A student portal login is created for head-office students only; franchisee centres do not use it, so nothing is
@@ -4112,15 +4123,41 @@ function AddStudentModal({ onClose, onSaved, onOpenExisting, sibling }) {
         .select('*, franchisees(business_name, city), enrollments(id, sku_id, fee_amount, list_price, waived, sessions_per_week, sessions_per_cycle, cycle_started_at, cycle_days, completed_at, status, marks_obtained, marks_total, marks_remarks, marks_submitted_at, cert_status, cert_reject_note, cert_emailed_at, cert_wa_sent_at, cert_issued_at, skus(level_name, courses(group_name)))')
         .eq('id', st.id)
         .single()
-      onSaved(fullSt || st)
+      const noBatch = selectedSkus.filter(function (sk) { return !batchSel[sk.id] }).map(function (sk) { return (sk.courses?.group_name || 'Course') + (sk.level_name ? ' — ' + sk.level_name : '') })
+      setResult({ student: fullSt || st, courses: selectedSkus.map(function (sk) { return (sk.courses?.group_name || 'Course') + (sk.level_name ? ' — ' + sk.level_name : '') }), total: netFee, problems: problems, noBatch: noBatch })
     } catch (err) {
       showToast('Unexpected error: ' + err.message, 'err')
     } finally {
       setSaving(false)
+      saveBusy.current = false
     }
   }
 
   const groups = buildGroups()
+
+  if (result) {
+    const st = result.student
+    return (
+      <div className="modal-bg">
+        <div className="modal" style={{ maxWidth: 520 }}>
+          <ModalHeader title={result.problems.length ? 'Admitted — check these' : 'Admission complete'} subtitle={(st.full_name || 'Student') + ' · ' + (result.courses.length ? result.courses.join(', ') : 'no course yet')} onClose={function () { onSaved(st) }} />
+          <div style={{ padding: '6px 22px 16px' }}>
+            <div style={{ font: '700 15px var(--font)', color: result.problems.length ? '#92400E' : 'var(--green)', marginBottom: 8 }}>{result.problems.length ? '⚠ Student saved, but some steps failed' : '✓ ' + (st.full_name || 'Student') + ' is admitted'}</div>
+            {result.problems.map(function (p, i) { return <div key={i} style={{ font: '500 13px var(--font)', color: '#991B1B', marginBottom: 4 }}>• {p}</div> })}
+            {result.problems.length > 0 && <div className="hint" style={{ marginBottom: 8 }}>Open the student and add the missing step (Courses &amp; Batches / Accounts). Nothing was charged twice.</div>}
+            {result.total > 0 && <div style={{ font: '500 13px var(--font)', color: 'var(--text2)', marginBottom: 6 }}>Fee to collect: <b>₹{result.total.toLocaleString('en-IN')}</b></div>}
+            {result.noBatch.length > 0 && <div className="hint" style={{ marginBottom: 6 }}>No batch chosen yet for {result.noBatch.join(', ')} — assign one from the student's Courses &amp; Batches so attendance can start.</div>}
+            <div className="hint">What next? Record the first payment, open the profile, or admit a sibling with the family details filled in.</div>
+          </div>
+          <div className="modal-actions">
+            <button className="btn" onClick={function () { onSaved(st) }}>Done</button>
+            <button className="btn" onClick={function () { onSaved(st, { sibling: true }) }}>Add a sibling</button>
+            {result.total > 0 && <button className="btn-p" onClick={function () { onSaved(st, { receipt: true }) }}>Record payment</button>}
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="modal-bg" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -6360,9 +6397,14 @@ export default function StudentsPage() {
 
       {showAdd && (
         <AddStudentModal
+          key={siblingOf ? siblingOf.id : 'new'}
           sibling={siblingOf}
           onClose={() => { setShowAdd(false); setSiblingOf(null) }}
-          onSaved={function (st) { setSiblingOf(null); handleAdded(st) }}
+          onSaved={function (st, opts) {
+            setSiblingOf(null); handleAdded(st)
+            if (opts && opts.receipt) setReceiptFor(st)
+            if (opts && opts.sibling) { setSiblingOf(st); setShowAdd(true) }
+          }}
           onOpenExisting={handleOpenExisting}
         />
       )}
