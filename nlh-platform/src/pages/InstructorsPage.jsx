@@ -1790,7 +1790,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                   var ap = monthCourses[en.course]
                   var rate = ap.remuneration_rate || 0
                   var stillTeaching = !ciGoneNow && Object.keys(payrollRoster).some(function (b2) {
-                    return (payrollRoster[b2] || []).some(function (x) { return x.student_id === en.student_id && x.course === en.course && !x.completionOnly && !x.removed_at && !x.completed_at })
+                    return (payrollRoster[b2] || []).some(function (x) { return x.student_id === en.student_id && x.course === en.course && !x.completionOnly && !(x.removed_at && String(x.removed_at).slice(0, 10) <= payrollMonth + '-31') && !(x.completed_at && String(x.completed_at).slice(0, 10) <= payrollMonth + '-31') })
                   })
                   var res = monthPayItems({ all: cd.all, ci: cd.ci, hours: cd.hours, anchor: payrollChildAnchors[ck] || '', cuts: payrollChildCuts[ck] || [], month: payrollMonth, stillTeaching: stillTeaching })
                   var levelEntries = []
