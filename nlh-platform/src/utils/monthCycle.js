@@ -84,8 +84,12 @@ export function monthPayItems(ctx) {
   const cut = d10(c.cutAt), first = d10(c.anchor)
   if (cut && first && cut > first) {
     const lo = function (d) { return d10(d) < cut }
-    const before = monthPayItems({ ...c, cutAt: '', closeOpen: true, all: (c.all || []).filter(lo), ci: (c.ci || []).filter(lo) })
-    const after = monthPayItems({ ...c, cutAt: '', anchor: cut, all: (c.all || []).filter(function (d) { return !lo(d) }), ci: (c.ci || []).filter(function (d) { return !lo(d) }) })
+    // classes after a finished month but before the renewal belong to the NEXT month: they carry forward into it
+    const lead = monthBlocks((c.all || []).filter(lo), first)
+    const carryFrom = lead.blocks.length && lead.open ? lead.open.start : ''
+    const inBefore = function (d) { return d10(d) < (carryFrom || cut) }
+    const before = monthPayItems({ ...c, cutAt: '', closeOpen: !carryFrom, all: (c.all || []).filter(inBefore), ci: (c.ci || []).filter(inBefore) })
+    const after = monthPayItems({ ...c, cutAt: '', anchor: carryFrom || cut, all: (c.all || []).filter(function (d) { return !inBefore(d) }), ci: (c.ci || []).filter(function (d) { return !inBefore(d) }) })
     return { items: before.items.concat(after.items), open: after.open }
   }
   const ci = uniqSorted(c.ci)

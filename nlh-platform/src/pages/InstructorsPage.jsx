@@ -1785,7 +1785,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                     var itemDates = cd.ci.filter(function (d) { return d >= it.from && d <= it.to })
                     calcLines.push({
                       key: 'mon:' + ck + ':' + it.from, label: en.student, amount: monthSharePay(rate, it.weighted, it.total),
-                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions, a 2-hour class counts twice) · paid in full when the child\'s 22nd session is reached' + (it.complete ? ' (' + fmtDate(it.completedOn) + ')' : '; the CI left, so pro-rata') + (it.carried ? ' · includes ' + it.carried + ' carried from earlier months' : ''),
+                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions)' + (it.weighted !== it.count ? ' · 2-hour classes count twice' : '') + ' · ' + (it.complete ? 'paid in full, 22nd session reached ' + fmtDate(it.completedOn) : (stillTeaching ? 'month ended at the renewal, paid pro-rata for the sessions taken' : 'the CI left, paid pro-rata for the sessions taken')) + (it.carried ? ' · includes ' + it.carried + ' carried from earlier months' : ''),
                       meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: it.to, count: it.count, weighted: it.weighted, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
                     })
                   })
