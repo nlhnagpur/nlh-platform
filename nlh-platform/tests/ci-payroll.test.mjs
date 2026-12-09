@@ -270,7 +270,8 @@ test('a session on a batch the child was not on, or after they left it, is not t
     { batch_id: 'A', session_date: '2026-10-12', instructor_id: 'c', is_substitute: false },   // after completion
     { batch_id: 'Z', session_date: '2026-10-06', instructor_id: 'c', is_substitute: false },   // another batch
   ]
-  assert.deepEqual(childShareDates(m, s, 'c'), { all: ['2026-10-05'], ci: ['2026-10-05'] })
+  assert.deepEqual(childShareDates(m, s, 'c'), { all: ['2026-10-05'], ci: ['2026-10-05'], hours: { '2026-10-05': 1 } })
+  assert.equal(childShareDates(m, s, 'c', null, { A: 2 }).hours['2026-10-05'], 2)       // a 2-hour batch
   assert.equal(childKey('s1', ' Phonics '), 's1|phonics')
 })
 

@@ -67,30 +67,49 @@ export function monthBlocks(dates, anchor, size) {
 }
 
 // What the CI is paid for a child's months, for one payroll month.
-//   all:  every class the child had     ci: the classes this CI took of them (not as a substitute)
-//   anchor: month start                 month: 'YYYY-MM' being paid
-// The CI is paid as the classes are taken: in a payroll month, their share is the classes THEY took in that calendar month
-// that count towards a child's 22 (classes after the 22nd are free and not paid), ÷ 22, at their own rate. So a month that
-// spills across two calendar months is paid part in each, a running month is paid for what has been taken so far, and in
-// total the CI never receives more than one month's rate for a child's month.
-// Returns { items: [{ from, to, count, total, complete, spill, completedOn }], open: { start, count, ciCount } | null }
-//   `open` is the child's running month (not yet at 22), for the "month running" note.
+//   all:  every class the child attended     ci: the classes this CI took of them (not as a substitute)
+//   anchor: month start                      month: 'YYYY-MM' being paid
+//   hours: { date: class length in hours } — a 2-hour class counts double (default 1)
+// A child's month is paid ONCE, in full, in the payroll month its 22nd class is reached — including the classes the CI took
+// in earlier months (carried forward). The CI's share is their classes in the month ÷ 22, at their rate, times the class
+// hours. A month that has not reached 22 is not due yet; it is paid pro-rata only when the CI (or the child) has stopped
+// (`stillTeaching` false), in the month of the CI's last class. Classes after the 22nd (free) are never paid.
+//   cutAt: the stored start of the child's CURRENT month (the latest renewal). Months before it are laid out from `anchor`
+//          (the first month's start) and cut off there — a month cut off by a renewal is paid pro-rata in the month of its
+//          last class; months from it start on it — the same way the attendance sheet does.
+// Returns { items: [{ from, to, count, weighted, carried, total, complete, spill, completedOn }], open: { start, count, ciCount } | null }
+//   `open` is the child's running month (not yet at 22), for the "not due yet" note.
 export function monthPayItems(ctx) {
   const c = ctx || {}
+  const cut = d10(c.cutAt), first = d10(c.anchor)
+  if (cut && first && cut > first) {
+    const lo = function (d) { return d10(d) < cut }
+    const before = monthPayItems({ ...c, cutAt: '', closeOpen: true, all: (c.all || []).filter(lo), ci: (c.ci || []).filter(lo) })
+    const after = monthPayItems({ ...c, cutAt: '', anchor: cut, all: (c.all || []).filter(function (d) { return !lo(d) }), ci: (c.ci || []).filter(function (d) { return !lo(d) }) })
+    return { items: before.items.concat(after.items), open: after.open }
+  }
   const ci = uniqSorted(c.ci)
+  const hours = c.hours || {}
   const res = monthBlocks(c.all, c.anchor)
   const items = []
-  const groups = res.blocks.map(function (b) { return { dates: b.dates, block: b } })
-  if (res.open) groups.push({ dates: res.open.dates, block: null })
-  groups.forEach(function (g) {
-    const mine = g.dates.filter(function (d) { return ci.includes(d) && d.slice(0, 7) === c.month })
+  const add = function (dates, block) {
+    const mine = dates.filter(function (d) { return ci.includes(d) })
     if (!mine.length) return
-    items.push({ from: mine[0], to: mine[mine.length - 1], count: mine.length, total: MONTH_SESSIONS, complete: !!g.block, spill: g.block ? g.block.spill : false, completedOn: g.block ? g.block.completedOn : '' })
-  })
+    const weighted = mine.reduce(function (s, d) { return s + (Number(hours[d]) > 0 ? Number(hours[d]) : 1) }, 0)
+    items.push({
+      from: mine[0], to: mine[mine.length - 1], count: mine.length, weighted: Math.round(weighted * 100) / 100,
+      carried: mine.filter(function (d) { return d.slice(0, 7) < c.month }).length, total: MONTH_SESSIONS,
+      complete: !!block, spill: block ? block.spill : false, completedOn: block ? block.completedOn : '',
+    })
+  }
+  res.blocks.forEach(function (b) { if (b.payMonth === c.month) add(b.dates, b) })
   let open = null
   if (res.open) {
     const mine = res.open.dates.filter(function (d) { return ci.includes(d) })
     if (mine.length) open = { start: res.open.start, count: res.open.count, ciCount: mine.length }
+    const stop = !!(c.closeOpen || c.stillTeaching === false)
+    if (stop && mine.length && mine[mine.length - 1].slice(0, 7) === c.month) add(res.open.dates, null)
+    if (stop) open = null
   }
   return { items: items, open: open }
 }

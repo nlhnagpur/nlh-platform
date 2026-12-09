@@ -6,7 +6,7 @@ import { isAdminRole } from '../constants/roles'
 import { filterSkusForFranchisee } from '../utils/courseAccess'
 import ModalHeader from '../components/ModalHeader'
 import AttendanceSheet from '../components/AttendanceSheet'
-import { levelCounts, appointmentForCourse, batchCourseStats, splitAmount, countInRange, payToDate, childKey, childShareDates, amountForShare, substituteApprox, levelSharePay, levelStartDate } from '../utils/ciPayroll'
+import { levelCounts, appointmentForCourse, batchCourseStats, splitAmount, countInRange, payToDate, childKey, childShareDates, amountForShare, substituteApprox, levelSharePay, levelStartDate, monthSharePay } from '../utils/ciPayroll'
 import { fetchAllRows, todayIso } from '../utils/studentLifecycle'
 import { monthPayItems } from '../utils/monthCycle'
 import BatchTimeFields from '../components/BatchTimeFields'
@@ -83,6 +83,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
   const [payrollActiveStudents, setPayrollActiveStudents] = useState({}) // batchId → students on the roster this month
   const [payrollChildPresent, setPayrollChildPresent] = useState({})   // child|programme → { all, ci } sessions the child ATTENDED (the 22-session month)
   const [payrollChildAnchors, setPayrollChildAnchors] = useState({})   // child|programme → the day their first 22-class month starts
+  const [payrollChildCuts, setPayrollChildCuts] = useState({})         // child|programme → the stored start of their current month (latest renewal)
   const [payrollChildDates, setPayrollChildDates] = useState({})   // child|programme → { all, ci } class dates across ALL their batches
   const [payrollSubs, setPayrollSubs] = useState([])               // classes this CI took as a substitute, with the batch's programme and size
   const [payrollBatchDates, setPayrollBatchDates] = useState({})   // batchId → { all: dates of every class held, ci: dates this CI took }
@@ -224,6 +225,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
       var batchDatesMap = {}      // batchId → dates of classes held / taken by this CI, to re-count when a student's dates are edited
       var childDatesMap = {}      // child|programme → class dates across every batch the child was on
       var childAnchorMap = {}     // child|programme → the day their first month starts (enrolment / cycle start)
+      var childCutMap = {}        // child|programme → the stored start of their current month (the latest renewal)
       var childPresentMap = {}    // child|programme → the sessions they attended, across every batch
       var enrKeyById = {}         // enrolment id → child|programme
       var subList = []            // substitute classes this CI took this month
@@ -302,8 +304,11 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
           ;(enrAll || []).forEach(function (e) {
             var k = childKey(e.student_id, e.skus && e.skus.courses && e.skus.courses.group_name)
             enrKeyById[e.id] = k
-            var a = String(e.cycle_started_at || e.enrolled_at || '').slice(0, 10)
+            // the first month starts when the course began — NOT at the latest renewal, which would drop every class before it
+            var a = String(e.enrolled_at || e.cycle_started_at || '').slice(0, 10)
             if (a && (!childAnchorMap[k] || a < childAnchorMap[k])) childAnchorMap[k] = a
+            var cs = String(e.cycle_started_at || '').slice(0, 10)
+            if (cs && (!childCutMap[k] || cs > childCutMap[k])) childCutMap[k] = cs
           })
           Object.keys(childAnchorMap).forEach(function (k) { if (childAnchorMap[k] < rangeStart) rangeStart = childAnchorMap[k] })
           Object.keys(rosterMap).forEach(function (bid) {
@@ -334,6 +339,11 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
             ;(memByChild[k] = memByChild[k] || []).push({ batch_id: m.batch_id, assigned_at: m.assigned_at, removed_at: m.removed_at, completed_at: m.enrollments.completed_at })
           })
           // the sessions each child attended: the month pays only for these
+          var hoursByBatch = {}      // batch → class length in hours (a 2-hour class pays double)
+          if (memBatchIds.length) {
+            var { data: bt } = await sb.from('batches').select('id, schedule_time, schedule_end_time').in('id', memBatchIds)
+            ;(bt || []).forEach(function (b) { hoursByBatch[b.id] = batchHours(b.schedule_time, b.schedule_end_time) })
+          }
           var presentIds = {}
           var enrIdList = Object.keys(enrKeyById)
           if (enrIdList.length) {
@@ -344,7 +354,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
           }
           Object.keys(memByChild).forEach(function (k) {
             childDatesMap[k] = childShareDates(memByChild[k], childSess, instructor.id)
-            childPresentMap[k] = childShareDates(memByChild[k], childSess, instructor.id, presentIds[k] || new Set())
+            childPresentMap[k] = childShareDates(memByChild[k], childSess, instructor.id, presentIds[k] || new Set(), hoursByBatch)
           })
         }
 
@@ -424,6 +434,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
       setPayrollBatchDates(batchDatesMap)
       setPayrollChildDates(childDatesMap)
       setPayrollChildAnchors(childAnchorMap)
+      setPayrollChildCuts(childCutMap)
       setPayrollChildPresent(childPresentMap)
       setPayrollSubs(subList)
       setPayrollOverride(ovRow || null)
@@ -1754,7 +1765,7 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                   var stillTeaching = !ciGoneNow && Object.keys(payrollRoster).some(function (b2) {
                     return (payrollRoster[b2] || []).some(function (x) { return x.student_id === en.student_id && x.course === en.course && !x.completionOnly && !x.removed_at && !x.completed_at })
                   })
-                  var res = monthPayItems({ all: cd.all, ci: cd.ci, anchor: payrollChildAnchors[ck] || '', month: payrollMonth, stillTeaching: stillTeaching })
+                  var res = monthPayItems({ all: cd.all, ci: cd.ci, hours: cd.hours, anchor: payrollChildAnchors[ck] || '', cutAt: payrollChildCuts[ck] || '', month: payrollMonth, stillTeaching: stillTeaching })
                   var levelEntries = []
                   Object.keys(payrollRoster).forEach(function (b3) {
                     ;(payrollRoster[b3] || []).forEach(function (x) {
@@ -1767,18 +1778,18 @@ function InstructorDetailModal({ instructor, allSkus, nlhCentreId, onClose, onSa
                   res.items.forEach(function (it) {
                     var last = merged[merged.length - 1]
                     if (last && cd.ci.filter(function (d) { return d > last.to && d < it.from }).length === 0) {
-                      merged[merged.length - 1] = { from: last.from, to: it.to, count: last.count + it.count, total: it.total, complete: last.complete && it.complete, spill: it.spill, completedOn: it.completedOn }
+                      merged[merged.length - 1] = { from: last.from, to: it.to, count: last.count + it.count, weighted: last.weighted + it.weighted, total: it.total, complete: last.complete && it.complete, spill: it.spill, completedOn: it.completedOn }
                     } else merged.push(it)
                   })
                   merged.forEach(function (it) {
                     var itemDates = cd.ci.filter(function (d) { return d >= it.from && d <= it.to })
                     calcLines.push({
-                      key: 'mon:' + ck + ':' + it.from, label: en.student, amount: levelSharePay(rate, it.count, it.total),
-                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions) · paid for the sessions the child attended; ' + (it.complete ? 'the child\'s month completed ' + fmtDate(it.completedOn) : 'the child\'s month is still running'),
-                      meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: it.to, count: it.count, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
+                      key: 'mon:' + ck + ':' + it.from, label: en.student, amount: monthSharePay(rate, it.weighted, it.total),
+                      detail: en.course + ' · ₹' + rate.toLocaleString('en-IN') + ' a month (22 attended sessions, a 2-hour class counts twice) · paid in full when the child\'s 22nd session is reached' + (it.complete ? ' (' + fmtDate(it.completedOn) + ')' : '; the CI left, so pro-rata') + (it.carried ? ' · includes ' + it.carried + ' carried from earlier months' : ''),
+                      meta: { kind: 'month', course: en.course, sid: 'present:' + ck, from: it.from, to: it.to, count: it.count, weighted: it.weighted, total: it.total, rate: rate, levels: Array.from(new Set(levelEntries.map(function (x) { return x.level }))).length > 1 ? levelCounts(itemDates, levelEntries) : [] },
                     })
                   })
-                  if (res.open) monthOpenList.push({ name: en.student, count: res.open.count, ciCount: res.open.ciCount, accrued: levelSharePay(rate, res.open.ciCount, 22) })
+                  if (res.open) monthOpenList.push({ name: en.student, count: res.open.count, ciCount: res.open.ciCount, accrued: 0 })
                 })
               })
               // a CI who has left: levels still running are paid for the classes they took, in the month of their last class with the child

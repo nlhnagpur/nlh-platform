@@ -198,7 +198,13 @@ export function recountLine(line, from, to, ctx) {
     const ci = countInRange(bd.ci, from, to)
     return { ...line, meta: { ...m, from: from, to: to, count: ci }, amount: Math.round(ci * (m.hours || 1) * (m.rate || 0)) }
   }
-  if (m.kind === 'level' || m.kind === 'month') {
+  if (m.kind === 'month') {
+    const bd = (c.shareDates || {})[m.sid] || { all: [], ci: [] }
+    const inRange = uniqSorted(bd.ci).filter(function (d) { return (!from || d >= String(from).slice(0, 10)) && (!to || d <= String(to).slice(0, 10)) })
+    const weighted = inRange.reduce(function (s, d) { return s + (Number((bd.hours || {})[d]) > 0 ? Number(bd.hours[d]) : 1) }, 0)
+    return { ...line, meta: { ...m, from: from, to: to, count: inRange.length, weighted: weighted }, amount: monthSharePay(m.rate, weighted, m.total) }
+  }
+  if (m.kind === 'level') {
     const bd = (c.shareDates || {})[m.sid] || { all: [], ci: [] }
     const ci = countInRange(bd.ci, from, to)
     return { ...line, meta: { ...m, from: from, to: to, count: ci }, amount: levelSharePay(m.rate, ci, m.total) }
@@ -232,8 +238,10 @@ export function childKey(studentId, programme) { return String(studentId || '') 
 //   sessions:    [{ batch_id, session_date, instructor_id, is_substitute }]   classes in the period (holidays already left out)
 // Returns { all: dates the child had a class, ci: dates a class was taken by `ciId` (not as a substitute) }.
 // With `presentIds` (a Set of session ids) only the sessions the child ATTENDED count — the basis of the 22-session month.
-export function childShareDates(memberships, sessions, ciId, presentIds) {
+//   hoursByBatch: { batch_id: class length in hours } — adds `hours`: { date: length } for the CI's classes
+export function childShareDates(memberships, sessions, ciId, presentIds, hoursByBatch) {
   const all = new Set(), ci = new Set()
+  const hours = {}
   const seen = new Set()
   ;(sessions || []).forEach(function (x) {
     const d = String(x.session_date).slice(0, 10)
@@ -249,9 +257,13 @@ export function childShareDates(memberships, sessions, ciId, presentIds) {
     if (seen.has(k)) return
     seen.add(k)
     all.add(d)
-    if (x.instructor_id === ciId && !x.is_substitute) ci.add(d)
+    if (x.instructor_id === ciId && !x.is_substitute) {
+      ci.add(d)
+      const h = Number((hoursByBatch || {})[x.batch_id]) || 1
+      if (!(hours[d] >= h)) hours[d] = h
+    }
   })
-  return { all: Array.from(all).sort(), ci: Array.from(ci).sort() }
+  return { all: Array.from(all).sort(), ci: Array.from(ci).sort(), hours: hours }
 }
 
 // What one class taken as a substitute is worth, roughly, on the covering CI's OWN appointment for the programme.
@@ -277,6 +289,13 @@ export function levelSharePay(rate, classesByCi, levelTotal) {
   if (!(t > 0)) return 0
   const n = Math.min(Math.max(Number(classesByCi) || 0, 0), t)
   return Math.round((Number(rate) || 0) * n / t)
+}
+
+// A child's month paid for the class-hours the CI took of it (a 2-hour class counts twice), out of the month's 22 classes.
+export function monthSharePay(rate, weightedClasses, total) {
+  const t = Number(total) || 0
+  if (!(t > 0)) return 0
+  return Math.round((Number(rate) || 0) * Math.max(Number(weightedClasses) || 0, 0) / t)
 }
 
 // The first day of a child's current level: the day after the previous level of the programme was finished
@@ -363,7 +382,8 @@ export function sheetRowFor(line, ctx) {
   if (m.kind === 'month') {
     // the CI sees the sessions taken (and the level each belongs to); the 22-class month is for NLH only
     const p = monthParts(line, c)
-    return { particular: label + ' ' + datesByMonth(p.dates), description: prog + levelText(p.levels, p.count), amount: amount }
+    const per = m.weighted && m.count ? Math.round((m.weighted / m.count) * 100) / 100 : 1
+    return { particular: label + ' ' + datesByMonth(p.dates), description: prog + levelText(p.levels, p.count) + (per !== 1 ? ' of ' + per + ' hrs' : ''), amount: amount }
   }
   if (m.kind === 'level') {
     const d = inRange(((c.shareDates || {})[m.sid] || {}).ci)

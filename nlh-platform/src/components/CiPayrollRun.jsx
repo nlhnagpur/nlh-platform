@@ -162,7 +162,7 @@ export default function CiPayrollRun({ instructor, month, calcLines, run, canEdi
                     {l.meta.kind === 'share' ? '· ' + l.meta.count + ' of ' + l.meta.total + ' classes taken by the CI'
                       : l.meta.kind === 'session' ? '· ' + l.meta.count + ' class' + (l.meta.count !== 1 ? 'es' : '') + ' taken'
                       : l.meta.kind === 'fixed' ? '· fixed monthly'
-                      : l.meta.kind === 'month' || l.meta.kind === 'level' ? '· ' + l.meta.count + ' of ' + l.meta.total + ' classes'
+                      : l.meta.kind === 'month' || l.meta.kind === 'level' ? '· ' + l.meta.count + ' of ' + l.meta.total + ' classes' + (l.meta.weighted && l.meta.count && l.meta.weighted !== l.meta.count ? ' × ' + Math.round((l.meta.weighted / l.meta.count) * 100) / 100 + ' hrs' : '')
                       : '· ' + l.meta.count + ' of ' + l.meta.perCycle + ' classes'}
                   </span>
                 </div>

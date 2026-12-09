@@ -45,21 +45,26 @@ test('addMonth: same date next month, month-end clamps', () => {
   assert.equal(addMonth('2026-01-31'), '2026-02-28')
 })
 
-test('CI pay: paid as the classes are taken — each calendar month pays the classes taken in it (÷ 22)', () => {
+test('CI pay: a child month is paid once, in full, in the month its 22nd class is reached — carried days included', () => {
   const sep = monthPayItems({ all, ci, anchor: '2026-09-02', month: '2026-09' })
   assert.equal(sep.items.length, 1)
   assert.equal(sep.items[0].count, 21)              // the 14 Sep class was a substitute's; the 22nd class is 30 Sep
   assert.equal(sep.items[0].total, 22)
   const oct = monthPayItems({ all, ci, anchor: '2026-09-02', month: '2026-10' })
-  // October: the next month (from the renewal date 2 Oct) has its classes paid as they are taken; 1 Oct was free
-  assert.equal(oct.items.length, 1)
-  assert.equal(oct.items[0].from >= '2026-10-02', true)
-  assert.equal(oct.items[0].complete, true)         // that month completed on 3 Nov, so it is a completed month with a spill
+  assert.equal(oct.items.length, 0)                 // the month that began 2 Oct finishes on 3 Nov: nothing is due in October
+  assert.equal(oct.open.ciCount > 0, true)          // ...it is "not due yet"
   const nov = monthPayItems({ all, ci, anchor: '2026-09-02', month: '2026-11' })
-  assert.equal(nov.items.length >= 1, true)
-  // across the two calendar months the CI is paid for exactly the 22 classes of the month, never more
-  const paid = oct.items[0].count + nov.items[0].count
-  assert.equal(paid <= 22, true)
+  assert.equal(nov.items.length, 1)
+  assert.equal(nov.items[0].count, 22)              // the whole month, in one payment
+  assert.equal(nov.items[0].carried > 0, true)      // including the October days carried forward
+  assert.equal(nov.items[0].complete, true)
+})
+
+test('CI pay: a 2-hour class counts double', () => {
+  const hours = {}
+  ci.forEach(function (d) { hours[d] = 2 })
+  const sep = monthPayItems({ all, ci, hours, anchor: '2026-09-02', month: '2026-09' })
+  assert.equal(sep.items[0].weighted, 42)           // 21 classes × 2 hours
 })
 
 test('CI pay: classes after the 22nd (free) are never paid', () => {
@@ -72,13 +77,16 @@ test('CI pay: classes after the 22nd (free) are never paid', () => {
   assert.equal(r.items.reduce(function (t, i) { return t + i.count }, 0), 22)    // 26 classes held, 22 paid
 })
 
-test('CI pay: a CI who stops mid-month is paid pro-rata for the classes taken, once', () => {
+test('CI pay: a CI who stops mid-month is paid their share once, when the month completes', () => {
   const ciStops = ci.filter(function (d) { return d <= '2026-10-15' })
-  const oct = monthPayItems({ all, ci: ciStops, anchor: '2026-09-02', month: '2026-10' })
-  assert.equal(oct.items.length, 1)
-  assert.equal(oct.items[0].to, '2026-10-15')
-  const nov = monthPayItems({ all, ci: ciStops, anchor: '2026-09-02', month: '2026-11' })
-  assert.equal(nov.items.length, 0)               // nothing more after they left
+  const oct = monthPayItems({ all, ci: ciStops, anchor: '2026-09-02', month: '2026-10', stillTeaching: false })
+  assert.equal(oct.items.length, 0)               // the child's month completes on 3 Nov
+  const nov = monthPayItems({ all, ci: ciStops, anchor: '2026-09-02', month: '2026-11', stillTeaching: false })
+  assert.equal(nov.items.length, 1)
+  assert.equal(nov.items[0].to, '2026-10-15')     // only the classes they took
+  // a month that will never complete (the child leaves too) is paid pro-rata in the month of the CI's last class
+  const left = monthPayItems({ all: ciStops, ci: ciStops, anchor: '2026-09-02', month: '2026-10', stillTeaching: false })
+  assert.equal(left.items[left.items.length - 1].to, '2026-10-15')       // the running month is closed at their last class
 })
 
 test('student month progress', () => {
@@ -103,4 +111,27 @@ test('month layout: one segment per month, free classes after the 22nd, the runn
   const cut = monthLayout(dates, '2026-10-09', '2026-10-20')
   assert.equal(cut[0].end, '2026-10-20'); assert.equal(cut[0].open, false)
   assert.equal(cut[1].start, '2026-10-20')
+})
+
+test('payroll: a renewed child\'s first month is still paid (anchor = course start, cut at the stored renewal)', async function () {
+  const { monthPayItems } = await import('../src/utils/monthCycle.js')
+  // Mariya: classes 20 Oct–30 Nov (Mon–Fri, 25 Oct and the weekends off), present at all; renewed on 25 Nov
+  const days = []
+  for (let d = new Date(2026, 9, 20); d <= new Date(2026, 10, 30); d.setDate(d.getDate() + 1)) {
+    const w = d.getDay(); if (w === 0 || w === 6) continue
+    days.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))
+  }
+  const cutDay = days[22]                                               // the day after the child's 22nd class: the renewal
+  const run = function (month, anchor, cutAt) { return monthPayItems({ all: days, ci: days, anchor: anchor, cutAt: cutAt, month: month }) }
+  const stale = run('2026-10', cutDay, '')                            // how it was: anchored at the renewal, the first month vanished
+  assert.equal(stale.items.length, 0)
+  const octCount = days.filter(function (d) { return d.startsWith('2026-10') }).length
+  const oct = run('2026-10', '2026-10-19', cutDay)
+  assert.equal(oct.items.length, 0)                                   // 22nd class is in November: nothing due in October
+  const nov = run('2026-11', '2026-10-19', cutDay)
+  assert.equal(nov.items.length, 1)
+  assert.equal(nov.items[0].count, 22)                                // the first month, in full
+  assert.equal(nov.items[0].carried, octCount)                        // with October's days carried forward
+  const after = days.filter(function (d) { return d >= cutDay && d.startsWith('2026-11') }).length
+  assert.equal(nov.open.ciCount, after)                               // the month started by the renewal is not due yet
 })
