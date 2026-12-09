@@ -159,7 +159,14 @@ export function monthLayout(dates, firstAnchor, currentAnchor) {
     })
     if (r.open) out.push({ start: r.open.start, end: cutoff || '', completedOn: '', spill: false, counted: r.open.dates, free: [], open: !cutoff })
   }
-  if (cur && cur > first) {
+  if (Array.isArray(currentAnchor)) {
+    // every recorded renewal start: each month is laid out from its own start and cut off at the next one
+    const starts = uniqSorted([first].concat(currentAnchor)).filter(function (d) { return d >= first })
+    starts.forEach(function (st, i) {
+      const en = i === starts.length - 1 ? '' : starts[i + 1]
+      run(ds.filter(function (d) { return d >= st && (!en || d < en) }), st, en)
+    })
+  } else if (cur && cur > first) {
     run(ds.filter(function (d) { return d < cur }), first, cur)
     // a month cut off by the stored renewal date was finished there
     run(ds.filter(function (d) { return d >= cur }), cur, '')

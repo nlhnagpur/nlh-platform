@@ -4,6 +4,7 @@ import { fmtDate, showToast } from '../utils'
 import { fetchAllRows, cycleDows, isFinishedLevelRecord } from '../utils/studentLifecycle'
 import ModalHeader from './ModalHeader'
 import { monthLayout } from '../utils/monthCycle'
+import { monthStarts, renewalStartsFromInvoices } from '../utils/childMonths'
 
 // Monthly attendance sheet, in two flavours:
 //   mode="student"    one student: every course/class they were due to attend in
@@ -119,6 +120,7 @@ async function loadStudentSheet(student, ym) {
   }) : []
   const att = await fetchAttendance(sessions.map(function (s) { return s.id }), enrIds)
   const noClass = await fetchNoClass(enrIds, histStart, b.end)
+  const { data: invRows } = await sb.from('student_invoices').select('items').eq('student_id', student.id)
 
   const attended = []
   const shortD = function (iso) { return new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) }
@@ -192,7 +194,7 @@ async function loadStudentSheet(student, ym) {
     if (en.cycle_started_at && !en.completed_at) {
       const anchor = dayOf(en.cycle_started_at)
       const first = dayOf(en.enrolled_at || en.cycle_started_at)
-      const segs = monthLayout(Object.keys(held).sort(), first < anchor ? first : anchor, anchor)
+      const segs = monthLayout(Object.keys(held).sort(), first < anchor ? first : anchor, monthStarts(en, renewalStartsFromInvoices(invRows, en.id)))
       segs.forEach(function (seg) {
         const end = seg.end || '9999-12-31'
         const segCells = {}
