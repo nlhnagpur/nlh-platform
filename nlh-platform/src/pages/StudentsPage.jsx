@@ -257,6 +257,8 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   const [reviewPhone,     setReviewPhone]     = useState('')
   const [reviewSending,   setReviewSending]   = useState(false)
   const [changingEn,      setChangingEn]      = useState(null)  // enrollment whose level is being changed
+  const [levelDone,       setLevelDone]       = useState(null)  // after a level change: { text, certEnrId } — the what-next panel
+  const [nextMode,        setNextMode]        = useState(false) // the dialog was opened as 'move to next level'
   const [changeSkuId,     setChangeSkuId]     = useState('')
   const [changeDate,      setChangeDate]      = useState(todayIso())   // when the new level starts
   const [changeKit,       setChangeKit]       = useState(null)         // kit items of the level being changed to (null = loading / none picked)
@@ -1158,6 +1160,8 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     setChangeComplete(cycleInProgress(en, undefined, cycleProgress[en.id]) && !en.completed_at)
     setChangeCompleteDate(lastAttendedDate[en.id] || todayIso())
     setChangeFee('')
+    setLevelDone(null)
+    setNextMode(false)
     setChangingEn(en)
   }
 
@@ -1170,6 +1174,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     openChangeLevel(en)
     setChangeSkuId(next.id)
     setChangeComplete(true)
+    setNextMode(true)
   }
 
   async function saveChangeLevel() {
@@ -1218,6 +1223,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     // Record the finished level as completed (fee ₹0) so it has a completion
     // date and a certificate; the live enrolment carries on as the new level.
     let oldLevelRecorded = false
+    let recordedId = ''
     if (completeOld) {
       const already = localEnrollments.some(function (e) { return e.id !== changingEn.id && e.sku_id === changingEn.sku_id && e.completed_at })
       if (already) {
@@ -1229,6 +1235,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
         if (dErr) showToast('Level changed, but the completed-level record could not be created: ' + dErr.message, 'warn')
         else {
           oldLevelRecorded = true
+          recordedId = done.id
           next.push({ ...done, skus: changingEn.skus })
         }
       }
@@ -1262,7 +1269,8 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
       if (res && res.data) setSkuTotals(function (prev) { return { ...prev, [res.data.id]: res.data.total_sessions } })
     })
     setLocalEnrollments(next)
-    setChangingEn(null)
+    const lv = function (en) { return (en.skus?.courses?.group_name || 'Course') + (en.skus?.level_name ? ' — ' + en.skus.level_name : '') }
+    setLevelDone({ from: lv(changingEn), to: target ? (target.courses?.group_name || 'Course') + (target.level_name ? ' — ' + target.level_name : '') : '', certEnrId: recordedId, recorded: oldLevelRecorded })
     // recount the cycle from the new start date
     await loadCycleProgress(next, batchAssignments)
     showToast(oldLevelRecorded ? 'Level updated ✓ · previous level recorded as completed — issue its certificate from Actions' : 'Course / level updated ✓')
@@ -3529,12 +3537,21 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
         )}
 
         {changingEn && (
-          <div className="modal-bg" onClick={function (e) { if (e.target === e.currentTarget) setChangingEn(null) }}>
+          <div className="modal-bg" onClick={function (e) { if (e.target === e.currentTarget) { setChangingEn(null); setLevelDone(null) } }}>
             <div className="modal" style={{ maxWidth: 420 }}>
-              <ModalHeader flush title="Change Course / Level"
+              <ModalHeader flush title={nextMode ? 'Move to next level' : 'Change Course / Level'}
                 subtitle={'Currently: ' + (changingEn.skus?.courses?.group_name || 'Course') + (changingEn.skus?.level_name ? ' · ' + changingEn.skus.level_name : '')}
-                onClose={function () { setChangingEn(null) }} />
-              <div style={{ padding: '4px 20px 16px' }}>
+                onClose={function () { setChangingEn(null); setLevelDone(null) }} />
+              {levelDone && (
+                <div style={{ padding: '18px 20px 6px' }}>
+                  <div style={{ font: '700 15px var(--font)', color: 'var(--green)', marginBottom: 6 }}>✓ Moved to {levelDone.to}</div>
+                  <div style={{ font: '500 13px var(--font)', color: 'var(--text2)', marginBottom: 10 }}>
+                    {levelDone.recorded ? levelDone.from + ' is recorded as completed. ' : ''}The new level's kit is issued from stock as ticked.{(Number(form.fee_total) || 0) - (Number(form.fee_paid) || 0) > 0 ? ' Balance to collect: ₹' + fmtAmt((Number(form.fee_total) || 0) - (Number(form.fee_paid) || 0)) + '.' : ''}
+                  </div>
+                  <div className="hint">What next? {levelDone.certEnrId ? 'Send the certificate for the finished level now.' : ''}</div>
+                </div>
+              )}
+              {!levelDone && <div style={{ padding: '4px 20px 16px' }}>
                 <label style={{ font: '600 12px var(--font)', color: 'var(--text2)' }}>New course / level
                   <select value={changeSkuId} onChange={function (e) { setChangeSkuId(e.target.value) }} style={{ marginTop: 6 }}>
                     {allCentreSkus.map(function (s) {
@@ -3638,13 +3655,20 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
                     : " A monthly course's new cycle (class target and renewal date) starts from the date above."}
                   {' '}The ticked kit items are issued from stock.
                 </p>
-              </div>
+              </div>}
+              {levelDone ? (
+                <div className="modal-actions">
+                  <button className="btn" onClick={function () { setChangingEn(null); setLevelDone(null) }}>Done</button>
+                  {levelDone.certEnrId && <button className="btn-p" onClick={function () { const id = levelDone.certEnrId; setChangingEn(null); setLevelDone(null); openCertificate(id) }}>Send certificate</button>}
+                </div>
+              ) : (
               <div className="modal-actions">
-                <button className="btn" onClick={function () { setChangingEn(null) }} disabled={changeSaving}>Cancel</button>
+                <button className="btn" onClick={function () { setChangingEn(null); setLevelDone(null) }} disabled={changeSaving}>Cancel</button>
                 <button className="btn-p" onClick={saveChangeLevel} disabled={changeSaving || !changeSkuId || (!changeDate && !(changeKeepCycle && cycleInProgress(changingEn, undefined, cycleProgress[changingEn.id])))}>
-                  {changeSaving ? 'Saving…' : 'Update'}
+                  {changeSaving ? 'Saving…' : (nextMode ? 'Move to next level' : 'Update')}
                 </button>
               </div>
+              )}
             </div>
           </div>
         )}
