@@ -61,3 +61,12 @@ test('month close: unit franchises without a signed agreement', () => {
   assert.equal(list.find(function (i) { return i.title === 'No Agreement UF' }).severity, 'warn')
   assert.ok(list.find(function (i) { return i.title === 'Old Sent UF' }).detail.includes('71 days'))
 })
+
+test('Students group: renewals past due and soon, and balances to collect', () => {
+  const list = closeItems({ month: '2026-11', today: '2026-11-30', cis: [], runs: [], balanceStudents: 4,
+    renewals: [{ student: 'Mariya', course: 'Tuitions', state: 'overdue', due: '2026-11-25' }, { student: 'Ayesha', course: 'Phonics', state: 'soon', due: '2026-12-02' }] })
+  const s = list.filter(function (i) { return i.group === 'Students' })
+  assert.equal(s.length, 3)
+  assert.match(s[0].title, /1 month to renew/)
+  assert.match(s[0].detail, /Mariya \(Tuitions\)/)
+})

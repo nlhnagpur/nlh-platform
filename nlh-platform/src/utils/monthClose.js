@@ -64,6 +64,18 @@ export function closeItems(input) {
       action: 'Franchisees → the centre → Agreement: remind the franchisee to sign, or resend it.' })
   })
 
+  // Students: monthly courses whose month is due (by the calendar), and fees still to collect
+  const rn = input.renewals || []
+  const late = rn.filter(function (r) { return r.state === 'overdue' })
+  const soon = rn.filter(function (r) { return r.state === 'soon' })
+  const names = function (l) { return l.slice(0, 8).map(function (r) { return r.student + (r.course ? ' (' + r.course + ')' : '') }).join(', ') + (l.length > 8 ? ' and ' + (l.length - 8) + ' more' : '') }
+  if (late.length) out.push({ group: 'Students', severity: 'warn', page: 'students', title: late.length + ' month' + (late.length !== 1 ? 's' : '') + ' to renew',
+    detail: names(late) + '. The renewal date has passed (by the calendar; a child who missed classes may owe fewer).', action: 'Students → the child → Courses → Renew, then raise the invoice.' })
+  if (soon.length) out.push({ group: 'Students', severity: 'info', page: 'students', title: soon.length + ' renewing within 5 days',
+    detail: names(soon) + '.', action: 'Students → the child → Courses: remind the parent or renew in advance.' })
+  if ((input.balanceStudents || 0) > 0) out.push({ group: 'Students', severity: 'info', page: 'students', title: input.balanceStudents + ' student' + (input.balanceStudents !== 1 ? 's' : '') + ' with a balance to collect',
+    detail: 'Fee charged is more than the receipts recorded.', action: 'Students → filter "Balance due" → Record payment.' })
+
   const order = { error: 0, warn: 1, info: 2 }
   return out.sort(function (a, b) { return order[a.severity] - order[b.severity] })
 }

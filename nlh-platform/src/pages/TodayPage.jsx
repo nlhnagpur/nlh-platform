@@ -3,6 +3,7 @@ import { sb } from '../supabase'
 import { loadBatchHealthIssues } from '../utils/batchHealthLoad'
 import { closeItems, monthIsPast } from '../utils/monthClose'
 import { monthLabel } from '../utils/ciPayrollRun'
+import { isMonthlyActive, renewalInfo } from '../utils/studentLifecycle'
 import { staffGuideHtml } from '../utils/staffGuide'
 import { printHtmlDoc } from '../components/studentDocs'
 
@@ -12,7 +13,7 @@ const SEV = {
   info:  { label: 'Note', color: '#475569', bg: '#E2E8F0' },
 }
 const PAGE_LABEL = { batches: 'Batches', students: 'Students', instructors: 'Instructors', orders: 'Orders', franchisees: 'Franchisees' }
-const GROUPS = ['Batches & students', 'CI payroll', 'Orders', 'Franchise agreements', 'Certificates']
+const GROUPS = ['Students', 'Batches & students', 'CI payroll', 'Orders', 'Franchise agreements', 'Certificates']
 
 function thisMonth() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') }
 function shiftMonth(m, n) { const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') }
@@ -52,8 +53,19 @@ export default function TodayPage({ onNavigate }) {
         sb.from('orders').select('id', { count: 'exact', head: true }).not('payment_submitted_at', 'is', null).is('payment_verified_at', null).neq('status', 'closed').neq('status', 'cancelled'),
         sb.from('enrollments').select('id', { count: 'exact', head: true }).not('completed_at', 'is', null).gt('fee_amount', 0).is('cert_wa_sent_at', null).is('cert_emailed_at', null).is('cert_issued_at', null),
       ])
+      const enRes = await sb.from('enrollments').select('id, enrolled_at, cycle_started_at, completed_at, status, students(full_name, fee_total, fee_paid, status), skus(courses(group_name, billing_type))').is('completed_at', null)
+      const balRes = await sb.from('students').select('id, fee_total, fee_paid, status').gt('fee_total', 0)
+      const today = todayIso()
+      const renewals = []
+      ;(enRes.data || []).forEach(function (en) {
+        if (!isMonthlyActive(en) || (en.students && en.students.status && en.students.status !== 'active')) return
+        const r = renewalInfo(en, today)
+        if (r && (r.state === 'overdue' || r.state === 'soon')) renewals.push({ student: (en.students && en.students.full_name) || 'Student', course: en.skus && en.skus.courses && en.skus.courses.group_name, state: r.state, due: r.due })
+      })
+      renewals.sort(function (a, b) { return String(a.due).localeCompare(String(b.due)) })
+      const balanceStudents = (balRes.data || []).filter(function (s) { return (s.fee_total || 0) > (s.fee_paid || 0) && (!s.status || s.status === 'active') }).length
       if (cancelled) return
-      setItems(closeItems({ month: month, today: todayIso(), health: health, cis: cis, runs: rRes.data || [], centres: centreRes.data || [], agreements: agrRes.data || [], ordersToInvoice: o1.count || 0, ordersToVerify: o2.count || 0, certs: c1.count || 0 }))
+      setItems(closeItems({ renewals: renewals, balanceStudents: balanceStudents, month: month, today: todayIso(), health: health, cis: cis, runs: rRes.data || [], centres: centreRes.data || [], agreements: agrRes.data || [], ordersToInvoice: o1.count || 0, ordersToVerify: o2.count || 0, certs: c1.count || 0 }))
     })().catch(function (e) { if (!cancelled) { setError(e.message || 'Could not load the list'); setItems([]) } })
     return function () { cancelled = true }
   }, [month, reload])
