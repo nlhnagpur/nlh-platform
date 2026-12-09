@@ -87,14 +87,19 @@ export function monthPayItems(ctx) {
   const starts = uniqSorted([first].concat(c.cuts || [], [c.cutAt])).filter(function (d) { return d >= first })
   if (first && starts.length > 1) {
     let items = [], open = null
+    let carry = []     // this CI's own classes after a finished month, before the next renewal: they carry into the next month
     starts.forEach(function (st, i) {
       const last = i === starts.length - 1
       const en = last ? '9999-12-31' : starts[i + 1]
       const inSeg = function (d) { return d10(d) >= st && d10(d) < en }
-      const segAll = (c.all || []).filter(inSeg)
-      const done = monthBlocks(segAll, st).blocks.length > 0
-      const r = monthPayItems({ ...c, cuts: [], cutAt: '', anchor: st, closeOpen: !last && !done, dropRemainder: !last && done, all: segAll, ci: (c.ci || []).filter(inSeg) })
+      const segAll = uniqSorted((c.all || []).filter(inSeg).concat(carry))
+      const segCi = uniqSorted((c.ci || []).filter(inSeg).concat(carry))
+      const anchor = carry.length && carry[0] < st ? carry[0] : st
+      const mb = monthBlocks(segAll, anchor)
+      const done = mb.blocks.length > 0
+      const r = monthPayItems({ ...c, cuts: [], cutAt: '', anchor: anchor, closeOpen: !last && !done, dropRemainder: !last && done, all: segAll, ci: segCi })
       items = items.concat(r.items)
+      carry = !last && done && mb.open ? mb.open.dates.filter(function (d) { return segCi.includes(d) }) : []
       if (last) open = r.open
     })
     return { items: items, open: open }

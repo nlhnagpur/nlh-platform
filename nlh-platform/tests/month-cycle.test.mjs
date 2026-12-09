@@ -146,3 +146,11 @@ test('November 2026 regression: Parth 13/22, Ayesha 14/22, Mariya 22/22 (renewal
   const m = monthPayItems({ all: h, ci: h, anchor: '2026-10-19', cuts: ['2026-11-25'], month: '2026-11', stillTeaching: true })
   assert.equal(m.items.length, 1); assert.equal(m.items[0].count, 22)
 })
+
+test('sessions after the 22nd and before the renewal carry into the next month (Mariya/Hammad)', () => {
+  const h = ['2026-10-20','2026-10-21','2026-10-22','2026-10-24','2026-10-26','2026-10-27','2026-10-28','2026-10-29','2026-10-30','2026-10-31','2026-11-02','2026-11-03','2026-11-04','2026-11-06','2026-11-13','2026-11-14','2026-11-16','2026-11-17','2026-11-18','2026-11-19','2026-11-20','2026-11-21','2026-11-23','2026-11-24','2026-11-25','2026-11-26','2026-11-28','2026-11-30']
+  const run = function (month) { return monthPayItems({ all: h, ci: h, anchor: '2026-10-19', cuts: ['2026-11-25'], month: month, stillTeaching: true }) }
+  const nov = run('2026-11')
+  assert.equal(nov.items.length, 1); assert.equal(nov.items[0].count, 22)       // paid in full, nothing extra
+  assert.equal(nov.open.ciCount, 6)                                              // 23, 24 Nov carried + 25 to 30 Nov: not due yet, all in the next month
+})
