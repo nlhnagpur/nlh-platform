@@ -251,6 +251,8 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   const [renewOpen,       setRenewOpen]       = useState(false) // Renew Cycle dialog (all of the student's monthly courses)
   const [renewRows,       setRenewRows]       = useState({})    // { [enrollment_id]: { on, date, fee, days[] } }
   const [renewSaving,     setRenewSaving]     = useState(false)
+  const [renewDone,       setRenewDone]       = useState(null)  // after a renewal: { courses, total, invoiceNo } — the next-step panel
+  const renewBusy = useRef(false)                                   // a double click must not renew twice
   const [reviewingEn,     setReviewingEn]     = useState(null)  // enrollment pending review-send
   const [reviewPhone,     setReviewPhone]     = useState('')
   const [reviewSending,   setReviewSending]   = useState(false)
@@ -998,6 +1000,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     })
     if (!Object.keys(rows).some(function (k) { return rows[k].on })) Object.keys(rows).forEach(function (k) { rows[k].on = true })
     setRenewRows(rows)
+    setRenewDone(null)
     setRenewOpen(true)
   }
   function setRenewRow(id, patch) {
@@ -1008,6 +1011,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
   // fees go onto the account in one step, and ONE invoice lists them all.
   async function renewCycle() {
     const chosen = localEnrollments.filter(function (e) { return renewRows[e.id] && renewRows[e.id].on })
+    if (renewBusy.current) return
     if (chosen.length === 0) { showToast('Tick at least one course to renew', 'warn'); return }
     for (const en of chosen) {
       const r = renewRows[en.id]
@@ -1015,6 +1019,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
       if (!r.date) { showToast('Set a start date for ' + nm, 'warn'); return }
       if (r.days.length === 0) { showToast('Pick at least one day of the week for ' + nm, 'warn'); return }
     }
+    renewBusy.current = true
     setRenewSaving(true)
 
     // Only the start dates move. Each next cycle's target is worked out from
@@ -1025,7 +1030,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
       const r = renewRows[en.id]
       const patch = { cycle_started_at: r.date, cycle_days: formatCycleDays(r.days) }
       const { error: enrErr } = await sb.from('enrollments').update(patch).eq('id', en.id)
-      if (enrErr) { setRenewSaving(false); showToast('Failed: ' + enrErr.message, 'err'); return }
+      if (enrErr) { renewBusy.current = false; setRenewSaving(false); showToast('Failed: ' + enrErr.message, 'err'); return }
       patches[en.id] = patch
     }
 
@@ -1045,13 +1050,14 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     })
     const total = items.reduce(function (sum, i) { return sum + i.amount }, 0)
     let newTotal = Number(form.fee_total) || 0
+    let invoiceNo = ''
 
     // Same pattern as adding a new course's fee — bump the account's Fee
     // Total once; the DB trigger logs it to student_fee_events automatically.
     if (total > 0) {
       newTotal += total
       const { error: stuErr } = await sb.from('students').update({ fee_total: newTotal }).eq('id', student.id)
-      if (stuErr) { setRenewSaving(false); showToast('Cycle dates saved, but fee update failed: ' + stuErr.message, 'err'); return }
+      if (stuErr) { renewBusy.current = false; setRenewSaving(false); showToast('Cycle dates saved, but fee update failed: ' + stuErr.message, 'err'); return }
       setForm(function (f) { return { ...f, fee_total: newTotal } })
 
       // One invoice (SINV-…) for the whole renewal, each line flagged with the
@@ -1065,7 +1071,7 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
         created_by: currentUser?.email || currentRole || null,
       }).select().single()
       if (invErr) showToast('Renewed, but the invoice could not be created: ' + invErr.message, 'warn')
-      else if (renInv) setInvoices(function (prev) { return [renInv, ...prev] })
+      else if (renInv) { invoiceNo = renInv.invoice_no || ''; setInvoices(function (prev) { return [renInv, ...prev] }) }
     }
 
     const next = localEnrollments.map(function (e) { return patches[e.id] ? { ...e, ...patches[e.id] } : e })
@@ -1073,8 +1079,9 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
     // Recompute from the new start dates — a late renewal already has classes
     // held since the old cycle's due date, so this is not simply zero.
     await loadCycleProgress(next, batchAssignments)
+    renewBusy.current = false
     setRenewSaving(false)
-    setRenewOpen(false)
+    setRenewDone({ courses: chosen.map(function (e) { return (e.skus?.courses?.group_name || 'Course') + ' from ' + fmtDate(renewRows[e.id].date) }), total: total, invoiceNo: invoiceNo })
     showToast(chosen.length + ' course' + (chosen.length > 1 ? 's' : '') + ' renewed' + (total > 0 ? ' · ₹' + fmtAmt(total) + ' added to Fee Total ✓' : ' ✓'))
     if (onSaved) onSaved({ ...student, ...form, fee_total: newTotal, enrollments: next })
   }
@@ -3351,7 +3358,17 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
               <ModalHeader flush title="Renew Cycle"
                 subtitle={student.full_name + ' · tick the courses to renew — one invoice is raised'}
                 onClose={function () { setRenewOpen(false) }} />
-              <div style={{ padding: '4px 20px 16px', maxHeight: '62vh', overflowY: 'auto' }}>
+              {renewDone && (
+                <div style={{ padding: '18px 20px 6px' }}>
+                  <div style={{ font: '700 15px var(--font)', color: 'var(--green)', marginBottom: 6 }}>✓ Renewed</div>
+                  <div style={{ font: '500 13px var(--font)', color: 'var(--text2)', marginBottom: 4 }}>{renewDone.courses.join(' · ')}</div>
+                  <div style={{ font: '500 13px var(--font)', color: 'var(--text2)', marginBottom: 12 }}>
+                    {renewDone.total > 0 ? '₹' + fmtAmt(renewDone.total) + ' added to the fee' + (renewDone.invoiceNo ? ' · invoice ' + renewDone.invoiceNo : '') + '. Balance to collect: ₹' + fmtAmt(Math.max(0, (Number(form.fee_total) || 0) - (Number(form.fee_paid) || 0))) + '.' : 'Dates updated, no fee charged.'}
+                  </div>
+                  <div className="hint">What next? If the parent has paid, record the receipt now — the receipt and WhatsApp message follow from there.</div>
+                </div>
+              )}
+              {!renewDone && <div style={{ padding: '4px 20px 16px', maxHeight: '62vh', overflowY: 'auto' }}>
                 <p className="hint" style={{ marginBottom: 10 }}>
                   Each new cycle starts on that course's due date (same date next month) — nudge it a day or two to fold in a session that ran early or late. Nothing carries into the next cycle; mark attendance first so it is counted.
                 </p>
@@ -3421,16 +3438,23 @@ export function StudentDetailModal({ student, onClose, onSaved, inline, onAddSib
                     </div>
                   )
                 })}
-              </div>
+              </div>}
+              {renewDone ? (
+                <div className="modal-actions">
+                  <button className="btn" onClick={function () { setRenewOpen(false); setRenewDone(null) }}>Done</button>
+                  {canManageFees && renewDone.total > 0 && <button className="btn-p" onClick={function () { setRenewOpen(false); setRenewDone(null); setReceiptOpen(true) }}>Record payment</button>}
+                </div>
+              ) : (
               <div className="modal-actions">
                 <span style={{ marginRight: 'auto', font: '600 12px var(--font)', color: 'var(--text2)' }}>
-                  {sel.length} course{sel.length === 1 ? '' : 's'} · {sum > 0 ? '₹' + fmtAmt(sum) + ' on one invoice' : 'dates only, no fee'}
+                  {sel.length} course{sel.length === 1 ? '' : 's'} · {sum > 0 ? '₹' + fmtAmt(sum) + ' on one invoice · balance after: ₹' + fmtAmt(Math.max(0, (Number(form.fee_total) || 0) + sum - (Number(form.fee_paid) || 0))) : 'dates only, no fee'}
                 </span>
                 <button className="btn" onClick={function () { setRenewOpen(false) }} disabled={renewSaving}>Cancel</button>
                 <button className="btn-p" disabled={sel.length === 0 || renewSaving} onClick={renewCycle}>
                   {renewSaving ? 'Saving…' : 'Renew ' + (sel.length || '') + ' course' + (sel.length === 1 ? '' : 's')}
                 </button>
               </div>
+              )}
             </div>
           </div>
           )
