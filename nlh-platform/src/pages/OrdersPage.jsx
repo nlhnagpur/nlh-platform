@@ -4,6 +4,7 @@ import { sb } from '../supabase'
 import { useAuth } from '../context/AuthContext'
 import { fmtAmt, fmtDate, showToast } from '../utils'
 import { isAdminRole } from '../constants/roles'
+import KitsSuppliedReport from '../components/KitsSuppliedReport'
 import { getDescendantIds, getTreeIds } from '../utils/hierarchy'
 import { invoiceFit, invoiceFull } from '../utils/invoiceFit'
 import { createPendingStockReturns, liveReturnsForLine, cancelStockReturn, createManualStockReturn, fetchReturnGroup, applyCreditToOrder } from '../utils/saleReturns'
@@ -3101,7 +3102,7 @@ export default function OrdersPage() {
   const [pendingCns, setPendingCns] = useState([])
   const [returns, setReturns] = useState([])
   const [viewReturn, setViewReturn] = useState(null)
-  const [pageTab, setPageTab] = useState('orders')   // 'orders' | 'returns' | 'receipts'
+  const [pageTab, setPageTab] = useState('orders')   // 'orders' | 'returns' | 'receipts' | 'kits'
   const [showRecordReturn, setShowRecordReturn] = useState(false)
   const [showRecordPayment, setShowRecordPayment] = useState(false)
   const [showRecordFee, setShowRecordFee] = useState(false)
@@ -3950,6 +3951,7 @@ export default function OrdersPage() {
               <button className={'tab' + (pageTab === 'receipts' ? ' active' : '')} onClick={function () { setPageTab('receipts') }}>
                 🧾 Receipts{records.length > 0 ? ' (' + records.length + ')' : ''}
               </button>
+              <button className={'tab' + (pageTab === 'kits' ? ' active' : '')} onClick={function () { setPageTab('kits') }}>🎒 Kits supplied</button>
             </div>
             {pageTab === 'returns' && (
               <button className="btn btn-s" style={{ margin: '6px 6px 6px 0' }} onClick={function () { setShowRecordReturn(true) }}>+ Record Return</button>
@@ -3964,7 +3966,9 @@ export default function OrdersPage() {
           </div>
         )}
 
-        {pageTab === 'receipts' ? (
+        {pageTab === 'kits' ? (
+          <KitsSuppliedReport />
+        ) : pageTab === 'receipts' ? (
           <ReceiptsRegister
             records={records}
             loading={recordsLoading}
