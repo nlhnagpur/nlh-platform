@@ -311,6 +311,22 @@ function AdminAccessRequestsView() {
     const tierMap = { uf: 'UF', cf: 'CF', smf: 'SMF' }
     const tier = tierMap[req.role_requested] || null
 
+    // Already has a login? Say who they are instead of failing deep inside
+    // account creation with a raw auth error.
+    const { data: existing } = await sb.from('users')
+      .select('role, franchisee_id, franchisees(business_name, owner_name, tier, city)')
+      .ilike('email', (req.email || '').trim())
+      .maybeSingle()
+    if (existing) {
+      const f = existing.franchisees
+      const who = f
+        ? (f.business_name || f.owner_name) + ' is already a ' + (f.tier || 'franchise') + ' franchisee' + (f.city ? ' (' + f.city + ')' : '')
+        : 'This email already has a ' + existing.role + ' login'
+      showToast(who + ' with this email. Reject this request, or update their record in Franchisees.', 'err')
+      setActionLoading(null)
+      return
+    }
+
     // Staff requests get a login only — no franchisee record.
     let franchiseeId = null
     if (tier) {
@@ -400,7 +416,10 @@ function AdminAccessRequestsView() {
       // Don't leave a franchisee record with no working login behind —
       // the exact failure mode fixed elsewhere in onboarding.
       if (franchiseeId) await sb.from('franchisees').delete().eq('id', franchiseeId)
-      showToast('User creation failed: ' + (createData.error || 'Unknown error') + '. Franchisee record was not kept.', 'err')
+      const already = /already (been )?registered/i.test(createData.error || '')
+      showToast(already
+        ? 'This email already has a login, so no new account was created. Reject this request or check Franchisees.'
+        : 'User creation failed: ' + (createData.error || 'Unknown error') + '. Franchisee record was not kept.', 'err')
       setActionLoading(null)
       return
     }
