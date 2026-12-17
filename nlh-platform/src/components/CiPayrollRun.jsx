@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { sb } from '../supabase'
 import { useAuth } from '../context/AuthContext'
 import { fmtDate, showToast } from '../utils'
@@ -18,7 +18,7 @@ function rupees(n) {
 // and paid by a bank payment (Dr the CI / Cr the bank).
 //   calcLines: [{ key, label, amount }] — what the system calculated
 //   run:       the saved ci_payroll_runs row for this CI + month, or null
-export default function CiPayrollRun({ instructor, month, calcLines, run, canEdit, onChanged, datesBySid, shareDates }) {
+export default function CiPayrollRun({ instructor, month, calcLines, run, canEdit, onChanged, datesBySid, shareDates, onPayUntil }) {
   const { currentUser } = useAuth()
   const calcSig = JSON.stringify(calcLines || [])
   const [lines, setLines] = useState([])
@@ -28,7 +28,14 @@ export default function CiPayrollRun({ instructor, month, calcLines, run, canEdi
   const [confirmPost, setConfirmPost] = useState(false)
   const [entryNos, setEntryNos] = useState({})          // journal entry id -> JV number
 
+  const recalcRef = useRef(null)   // set when a 'pay until' day is changed: the next calculation replaces the lines, saved or not
   useEffect(function () {
+    const pending = recalcRef.current
+    if (pending && pending.month === month && pending.sig !== calcSig) {
+      recalcRef.current = null
+      setLines(linesFromCalc(calcLines))
+      return
+    }
     setLines(run && Array.isArray(run.lines) && run.lines.length ? run.lines.map(function (l) { return { ...l } }) : linesFromCalc(calcLines))
     setNotes((run && run.notes) || '')
   }, [month, run && run.id, run && run.updated_at, calcSig])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,7 +162,12 @@ export default function CiPayrollRun({ instructor, month, calcLines, run, canEdi
                     ? <>
                         <input type="date" value={l.meta.from} onChange={function (e) { setRange(i, e.target.value, l.meta.to) }} style={{ fontSize: 11 }} />
                         <span>to</span>
-                        <input type="date" value={l.meta.to} onChange={function (e) { setRange(i, l.meta.from, e.target.value) }} style={{ fontSize: 11 }} />
+                        <input type="date" value={l.meta.to} title={l.meta.kind === 'month' ? 'Pay until — the next payment starts the day after' : undefined}
+                          onChange={function (e) {
+                            if (l.meta.kind === 'month' && onPayUntil && e.target.value) { recalcRef.current = { month: month, sig: calcSig }; onPayUntil(l.meta.sid, e.target.value) }
+                            else setRange(i, l.meta.from, e.target.value)
+                          }} style={{ fontSize: 11 }} />
+                        {l.meta.kind === 'month' && <span style={{ color: 'var(--text3)' }}>(pay until)</span>}
                       </>
                     : <span>{fmtDate(l.meta.from)} to {fmtDate(l.meta.to)}</span>}
                   <span style={{ color: 'var(--text2)', fontWeight: 600 }}>

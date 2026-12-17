@@ -9,3 +9,11 @@
 7. **After the 22nd.** A CI's own sessions after a child's 22nd and before the next renewal carry into the next month (counted as its first sessions). Other CIs' sessions in that gap are free.
 8. **Early renewal / CI left.** A month cut short before 22 is paid pro-rata for the sessions the CI took, in the month of their last session.
 9. **Data it relies on:** batch assignment dates (`batch_students.assigned_at/removed_at`), attendance, renewal `period_start` on invoices. Wrong dates there give wrong pay; fix the record, not the sheet.
+
+## Pay period per child: "paid up to" and an open "pay until" day
+
+- Each child's line has a **pay period**: it starts the day after the CI was last paid for that child and ends on a **pay until** day.
+- **Paid up to** is read from the CI's earlier saved payrolls (the `paidTo` of each child's month line). No separate table.
+- **Pay until** is open. Default: the day the child's whole programme was completed, if that falls in this period (never earlier than the CI's last class with the child that month); otherwise the month end (today, for the running month). It can be changed on the payroll sheet (the date beside each child's line); the line recalculates.
+- A child's 22-session month is paid in the run whose period holds the day its 22nd attended session falls. Classes after the pay until day are not looked at yet. Extending the day past the month end pays a block that finishes in the next month now, and the next run starts the day after, so it is never paid twice.
+- The 22-session rule, 2-hour weighting, carry-forward and pro-rata rules above are unchanged.

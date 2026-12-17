@@ -79,8 +79,18 @@ export function monthBlocks(dates, anchor, size) {
 //          last class; months from it start on it — the same way the attendance sheet does.
 // Returns { items: [{ from, to, count, weighted, carried, total, complete, spill, completedOn }], open: { start, count, ciCount } | null }
 //   `open` is the child's running month (not yet at 22), for the "not due yet" note.
+// The pay PERIOD (default: the calendar month) is a window of days: `after` (exclusive, the day the CI was last paid up to) and
+// `upTo` (inclusive, the "pay until" day — open, defaults to the month end). A month is paid in the run whose window holds the day its
+// 22nd class falls; classes after `upTo` are not looked at yet.
 export function monthPayItems(ctx) {
-  const c = ctx || {}
+  let c = ctx || {}
+  if (c.upTo) {
+    const u = d10(c.upTo)
+    c = { ...c, all: (c.all || []).filter(function (d) { return d10(d) <= u }), ci: (c.ci || []).filter(function (d) { return d10(d) <= u }) }
+  }
+  const winAfter = d10(c.after) || (c.month ? addDays(c.month + '-01', -1) : '')
+  const winUpTo = d10(c.upTo) || (c.month ? c.month + '-31' : '9999-12-31')
+  const inWin = function (d) { return d10(d) > winAfter && d10(d) <= winUpTo }
   const first = d10(c.anchor)
   // renewal start dates (`cuts`, plus the stored `cutAt`): each starts a new month; classes after a finished month and before the
   // next renewal are free; a month cut short by an early renewal is paid pro-rata in the month of its last class
@@ -118,14 +128,14 @@ export function monthPayItems(ctx) {
       complete: !!block, spill: block ? block.spill : false, completedOn: block ? block.completedOn : '',
     })
   }
-  res.blocks.forEach(function (b) { if (b.payMonth === c.month) add(b.dates, b) })
+  res.blocks.forEach(function (b) { if (inWin(b.completedOn)) add(b.dates, b) })
   let open = null
   if (res.open) {
     const mine = res.open.dates.filter(function (d) { return ci.includes(d) })
     if (mine.length) open = { start: res.open.start, count: res.open.count, ciCount: mine.length }
     const stop = !!(c.closeOpen || c.stillTeaching === false)
     if (c.dropRemainder) open = null
-    else if (stop && mine.length && mine[mine.length - 1].slice(0, 7) === c.month) add(res.open.dates, null)
+    else if (stop && mine.length && inWin(mine[mine.length - 1])) add(res.open.dates, null)
     if (stop) open = null
   }
   return { items: items, open: open }

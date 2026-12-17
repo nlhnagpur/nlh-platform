@@ -154,3 +154,24 @@ test('sessions after the 22nd and before the renewal carry into the next month (
   assert.equal(nov.items.length, 1); assert.equal(nov.items[0].count, 22)       // paid in full, nothing extra
   assert.equal(nov.open.ciCount, 6)                                              // 23, 24 Nov carried + 25 to 30 Nov: not due yet, all in the next month
 })
+
+test('pay window: a block is paid in the run whose window holds its 22nd class; "paid up to" moves the next start', () => {
+  // 30 weekday classes from 2 Nov: the 22nd falls on 1 Dec
+  const d = []
+  for (let x = new Date(2026, 10, 2); d.length < 30; x.setDate(x.getDate() + 1)) {
+    if (x.getDay() === 0 || x.getDay() === 6) continue
+    d.push(x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'))
+  }
+  const base = { all: d, ci: d, anchor: '2026-11-02', stillTeaching: true }
+  const nov = monthPayItems({ ...base, month: '2026-11', upTo: '2026-11-30' })
+  assert.equal(nov.items.length, 0)                                    // not complete by 30 Nov
+  assert.equal(nov.open.count, 21)                                     // 21 classes so far, nothing paid
+  // pay until 1 Dec (the day the 22nd falls): the block is paid in this run
+  const ext = monthPayItems({ ...base, month: '2026-11', upTo: '2026-12-01' })
+  assert.equal(ext.items.length, 1); assert.equal(ext.items[0].count, 22)
+  // the next run starts the day after, so the same block is not paid again in December
+  const dec = monthPayItems({ ...base, month: '2026-12', after: '2026-12-01' })
+  assert.equal(dec.items.length, 0)
+  // without the stored "paid up to", December would pick it up (the old behaviour)
+  assert.equal(monthPayItems({ ...base, month: '2026-12' }).items.length, 1)
+})
