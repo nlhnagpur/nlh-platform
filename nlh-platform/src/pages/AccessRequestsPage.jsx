@@ -4,6 +4,7 @@ import { showToast } from '../utils'
 import { sendWelcomeEmail } from '../services/email'
 import ModalHeader from '../components/ModalHeader'
 import { useAuth } from '../context/AuthContext'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PermissionsEditor from '../components/PermissionsEditor'
 import { DEFAULT_STAFF_PERMS, normalizePerms } from '../constants/permissions'
 
@@ -282,6 +283,7 @@ function AdminAccessRequestsView() {
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(null)
   const [credentials, setCredentials] = useState(null) // { email, password }
+  const [resetFor, setResetFor] = useState(null)       // { email, who } — offer a password reset
   const [filterStatus, setFilterStatus] = useState('pending')
   const [permReq, setPermReq] = useState(null)   // staff request being approved
   const [permDraft, setPermDraft] = useState({})
@@ -322,7 +324,10 @@ function AdminAccessRequestsView() {
       const who = f
         ? (f.business_name || f.owner_name) + ' is already a ' + (f.tier || 'franchise') + ' franchisee' + (f.city ? ' (' + f.city + ')' : '')
         : 'This email already has a ' + existing.role + ' login'
-      showToast(who + ' with this email. Reject this request, or update their record in Franchisees.', 'err')
+      await sb.from('access_requests').update({ status: 'rejected' }).eq('id', req.id)
+      showToast(who + ' with this email. Request rejected.', 'warn')
+      setResetFor({ email: req.email, who: f ? (f.owner_name || f.business_name) : req.full_name })
+      await loadRequests()
       setActionLoading(null)
       return
     }
@@ -590,6 +595,21 @@ function AdminAccessRequestsView() {
             </div>
           </div>
         </div>
+      )}
+
+      {resetFor && (
+        <ConfirmDialog
+          title="Reset their password?"
+          message={resetFor.who + ' already has a login, so this request was rejected. Send a password reset link to ' + resetFor.email + '?'}
+          confirmLabel="Send reset link"
+          cancelLabel="No, leave it"
+          onCancel={function () { setResetFor(null) }}
+          onConfirm={async function () {
+            const { error } = await sb.auth.resetPasswordForEmail(resetFor.email, { redirectTo: 'https://nlh-platform.vercel.app' })
+            if (error) showToast('Could not send reset link: ' + error.message, 'err')
+            else showToast('Password reset link sent to ' + resetFor.email)
+            setResetFor(null)
+          }} />
       )}
 
       {credentials && (
