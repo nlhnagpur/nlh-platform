@@ -20,7 +20,10 @@ export default function LoginPage() {
     if (result.error) {
       const msg = result.error.message
       if (msg.toLowerCase().includes('invalid') || msg.toLowerCase().includes('credentials') || msg.toLowerCase().includes('not found')) {
-        setErr('No account found for this email. Please click "Request platform access" below to register. NLH Admin will approve and send your login details.')
+        // The server gives the same answer for a wrong password and for an unknown email (so nobody can probe which emails
+        // exist) — most of the time it is the password, so say that first rather than telling someone with an account that
+        // they have none.
+        setErr('The email or password is not right. Check both, or use "Forgot password?" below to set a new password. If you have never had a login, use "Request platform access".')
       } else if (msg.toLowerCase().includes('email not confirmed')) {
         setErr('Your email is not confirmed. Please contact NLH Admin on 9373111311.')
       } else {
