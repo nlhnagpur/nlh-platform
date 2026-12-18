@@ -3904,7 +3904,7 @@ export default function OrdersPage() {
             <h1 className="ph-title">Orders</h1>
             <div className="ph-sub">
               Tracking <b>{orders.length} orders</b>.{' '}
-              <b>{filterCounts['pending']} pending invoice</b> · total active orders across all centres.
+              <b>{filterCounts['pending']} pending invoice</b> · total active orders {isAdmin ? 'across all centres' : currentRole === 'uf' ? 'at your centre' : 'across your territory'}.
             </div>
           </div>
         </div>

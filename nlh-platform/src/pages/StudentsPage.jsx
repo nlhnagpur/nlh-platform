@@ -6083,18 +6083,8 @@ export default function StudentsPage() {
           </div>
         </div>
 
-        {/* A franchise with no students yet: one message and one button, not a page of zeros */}
-        {noStudentsYet && !selected && (
-          <div className="card" style={{ textAlign: 'center', padding: '48px 20px' }}>
-            <div style={{ fontSize: 32, marginBottom: 8 }}>🎓</div>
-            <div style={{ font: '700 17px var(--font)', color: 'var(--text)', marginBottom: 6 }}>No students yet</div>
-            <div style={{ font: '500 13px var(--font)', color: 'var(--text3)', marginBottom: 16 }}>Enrol your first student to see their courses, fees and certificates here.</div>
-            {can('students.edit') && <button className="btn btn-p" onClick={function () { setShowAdd(true) }}>+ Enrol your first student</button>}
-          </div>
-        )}
-
         {/* Stats */}
-        {!noStudentsYet && (function() {
+        {(function() {
           // fee_total is already net of any waiver (a waiver reduces it, like a
           // discount), so balance due is simply charged − received.
           const totalCharged  = filtered.reduce(function(s, r) { return s + (Number(r.fee_total) || 0) }, 0)
@@ -6107,16 +6097,16 @@ export default function StudentsPage() {
                 <div className="mini-num">{filtered.length}</div>
                 <div className="mini-lbl">{viewTab === 'current' ? 'Current students' : viewTab === 'attention' ? 'Need attention' : viewTab === 'completed' ? 'Completed' : 'All students'}</div>
               </div>
-              {!franchiseView && <div className="mini">
+              <div className="mini">
                 <div className="mini-ic" style={{ background: 'var(--sun-bg)' }}>💰</div>
                 <div className="mini-num" style={{ fontSize: totalCharged >= 100000 ? 18 : undefined }}>₹{fmtAmt(totalCharged)}</div>
                 <div className="mini-lbl">Fees charged</div>
-              </div>}
-              {!franchiseView && <div className="mini">
+              </div>
+              <div className="mini">
                 <div className="mini-ic" style={{ background: 'var(--green-bg)' }}>✅</div>
                 <div className="mini-num" style={{ fontSize: totalReceived >= 100000 ? 18 : undefined }}>₹{fmtAmt(totalReceived)}</div>
                 <div className="mini-lbl">Fees received</div>
-              </div>}
+              </div>
               <div className="mini">
                 <div className="mini-ic" style={{ background: totalBalance > 0 ? 'var(--red-bg)' : 'var(--green-bg)' }}>⏳</div>
                 <div className="mini-num" style={{ color: totalBalance > 0 ? 'var(--red, #dc2626)' : undefined, fontSize: totalBalance >= 100000 ? 18 : undefined }}>₹{fmtAmt(totalBalance)}</div>
@@ -6125,6 +6115,16 @@ export default function StudentsPage() {
             </div>
           )
         })()}
+
+        {/* A franchise with no students yet: one message and one button, not a page of zeros */}
+        {noStudentsYet && !selected && (
+          <div className="card" style={{ textAlign: 'center', padding: '48px 20px' }}>
+            <div style={{ fontSize: 32, marginBottom: 8 }}>🎓</div>
+            <div style={{ font: '700 17px var(--font)', color: 'var(--text)', marginBottom: 6 }}>No students yet</div>
+            <div style={{ font: '500 13px var(--font)', color: 'var(--text3)', marginBottom: 16 }}>Enrol your first student to see their courses, fees and certificates here.</div>
+            {can('students.edit') && <button className="btn btn-p" onClick={function () { setShowAdd(true) }}>+ Enrol your first student</button>}
+          </div>
+        )}
 
         {/* View tabs — Current is the working roster; finished students live
             under Completed (nothing is deleted or moved, it's a filter), and
