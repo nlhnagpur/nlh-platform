@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { sb } from '../supabase'
 import { useAuth } from '../context/AuthContext'
 import { NAV_ITEMS, ROLE_LABELS, isAdminRole } from '../constants/roles'
+import ChangePasswordDialog from './ChangePasswordDialog'
 
 const NAV_ICONS = {
   dashboard:        '📊',
@@ -84,6 +85,8 @@ export default function Sidebar({ currentPage, onNavigate, isOpen, onClose }) {
     return !['dashboard','today','franchisees','orders','students','instructors','batches','invoices','whatsapp-inbox','messages','ledger',...ACCOUNTING_IDS,...SETTINGS_IDS].includes(item.id)
   })
 
+  const [changingPassword, setChangingPassword] = useState(false)
+
   // Auto-expand settings when current page lives there
   const [settingsOpen, setSettingsOpen] = useState(function() {
     return SETTINGS_IDS.includes(currentPage)
@@ -143,8 +146,7 @@ export default function Sidebar({ currentPage, onNavigate, isOpen, onClose }) {
         )}
 
         {/* Settings (Catalog + Settings merged, collapsible) */}
-        {settingsAll.length > 0 && (
-          <>
+        <>
             <div
               className="sect"
               onClick={function() { setSettingsOpen(function(o) { return !o }) }}
@@ -161,8 +163,14 @@ export default function Sidebar({ currentPage, onNavigate, isOpen, onClose }) {
             </div>
 
             {settingsOpen && settingsAll.map(function(item) { return <NavItem key={item.id} item={item} /> })}
-          </>
-        )}
+            {settingsOpen && (
+              <div className="nav" onClick={function () { setChangingPassword(true) }}>
+                <span className="nav-ic">🔑</span>
+                <span style={{ flex: 1 }}>Change password</span>
+              </div>
+            )}
+        </>
+        {changingPassword && <ChangePasswordDialog onClose={function () { setChangingPassword(false) }} />}
 
         {/* Fallback: items not in any section */}
         {ops.length === 0 && settingsAll.length === 0 && other.length === 0 && (

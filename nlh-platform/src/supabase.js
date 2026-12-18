@@ -6,3 +6,13 @@ const SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsI
 export const sb = createClient(SUPA_URL, SUPA_KEY, {
   auth: { detectSessionInUrl: false }
 })
+
+// Is this the account's current password? Checked on a throw-away client that stores nothing, so the signed-in session is
+// not touched.
+export async function isCurrentPassword(email, password) {
+  const temp = createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'nlh-password-check' } })
+  const { error } = await temp.auth.signInWithPassword({ email, password })
+  if (error) return false
+  await temp.auth.signOut({ scope: 'local' })
+  return true
+}
