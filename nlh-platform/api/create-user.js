@@ -66,7 +66,8 @@ export default async function handler(req, res) {
     email:         normalizedEmail,
     full_name:     (fullName || '').trim(),
     role:          role,
-    franchisee_id: franchiseeId || null,
+    // only written when supplied: an upsert that repairs an existing profile must not blank its franchisee link
+    ...(franchiseeId ? { franchisee_id: franchiseeId } : {}),
     permissions:   role === 'staff' && permissions && typeof permissions === 'object' ? permissions : {},
   }, { onConflict: 'id' })
 

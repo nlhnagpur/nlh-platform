@@ -38,12 +38,11 @@ export function AuthProvider({ children }) {
         franchiseeId = data.franchisee_id
         setCurrentPermissions(data.permissions || {})
 
+        // A franchise login whose profile lost its franchisee link: ask the database to re-link it (a login cannot change
+        // franchisee_id itself — link_my_franchisee() does it from the one franchisee that has this email).
         if (!franchiseeId && ['smf', 'cf', 'uf'].includes(role)) {
-          const { data: fr } = await sb.from('franchisees').select('id').ilike('email', user.email).single()
-          if (fr) {
-            franchiseeId = fr.id
-            await sb.from('users').update({ franchisee_id: fr.id }).ilike('email', user.email)
-          }
+          const { data: linked } = await sb.rpc('link_my_franchisee')
+          if (linked) franchiseeId = linked
         }
       } else {
         const { data: frMatch } = await sb.from('franchisees').select('id, tier').ilike('email', user.email).single()
