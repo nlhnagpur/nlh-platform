@@ -95,6 +95,12 @@ export function AuthProvider({ children }) {
     setScreen('landing')
   }, [])
 
+  // The address bar follows the public screens, so a link copied from it opens the same page
+  useEffect(function () {
+    const paths = { landing: '/', login: '/login', request: '/apply' }
+    if (paths[screen] && window.location.pathname !== paths[screen]) history.replaceState(null, '', paths[screen])
+  }, [screen])
+
   // Boot: check URL for PKCE code or existing session
   useEffect(() => {
     async function boot() {
