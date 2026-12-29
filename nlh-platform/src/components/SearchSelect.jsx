@@ -28,6 +28,12 @@ export default function SearchSelect({ options, value, onChange, placeholder, cl
         value={open ? query : (selected ? selected.label : '')}
         placeholder={placeholder || 'Type to search…'}
         onFocus={function () { setOpen(true); setQuery('') }}
+        onClick={function () { setOpen(true) }}
+        onKeyDown={function (e) {
+          // Enter takes the first match of what was typed; Escape or Tab closes the list
+          if (e.key === 'Enter' && open && q && filtered.length) { e.preventDefault(); onChange(filtered[0].value); setOpen(false); setQuery('') }
+          if (e.key === 'Escape' || e.key === 'Tab') { setOpen(false); setQuery('') }
+        }}
         onChange={function (e) { setQuery(e.target.value); setOpen(true) }}
         style={{ width: '100%' }}
       />

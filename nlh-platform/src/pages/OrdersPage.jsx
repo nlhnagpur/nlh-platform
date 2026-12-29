@@ -2630,9 +2630,17 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
         const m = {}
         ;(res.data || []).forEach(function (r) { m[r.sku_id] = { rate: r.rate } })
         setSchoolRates(m)
+        setLines(function (prev) {
+          return prev.map(function (line) {
+            return line.sku_id && m[line.sku_id] ? { ...line, rate: m[line.sku_id].rate, cf_commission_rate: null } : line
+          })
+        })
       })
     return function () { cancelled = true }
   }, [schoolId])
+
+  // Schools appear in head office's "Bill to" list too: picking one selects its City Franchise and bills the school
+  const [allSchools, setAllSchools] = useState([])
 
   // Build a delivery address string from franchisee fields
   function buildAddress(fr) {
@@ -2669,6 +2677,8 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
           .not('tier', 'in', '(NLH,SCHOOL)')
           .order('business_name')
         setFranchisees(fRes.data || [])
+        const schRes = await sb.from('franchisees').select('id, business_name, city, parent_id').eq('tier', 'SCHOOL').eq('status', 'active').order('business_name')
+        setAllSchools(schRes.data || [])
         setVisibleSkus(allS)
       } else if (isMasterFr) {
         // SMF / CF: see self + all descendants, default selection = self
@@ -2787,6 +2797,13 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
     })
   }
 
+  function handleBillToPick(value) {
+    const school = allSchools.find(function (s) { return s.id === value })
+    if (!school) { handleFranchiseeChange(value); return }
+    handleFranchiseeChange(school.parent_id)
+    handleSchoolChange(school.id)
+  }
+
   // Switching the school (or clearing it, back to "own centre") re-prices
   // every already-picked line — same rationale as handleFranchiseeChange.
   function handleSchoolChange(sid) {
@@ -2810,7 +2827,7 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
 
   function calcTotal() {
     return lines.reduce(function (sum, line) {
-      if (!line.sku_id) return sum
+      if (!line.sku_id && !line.item_id) return sum
       return sum + ((parseInt(line.rate, 10) || 0) * (parseInt(line.qty, 10) || 0))
     }, 0)
   }
@@ -2919,13 +2936,18 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
                 {showFrDropdown && (
                   <div>
                     <div style={lblCap}>{isAdmin ? 'Bill to franchisee' : 'Place order for'}{isMasterFr && <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400, color: 'var(--text3)' }}> · you or a sub-franchisee</span>}</div>
-                    <select value={placerId} onChange={function (e) { handleFranchiseeChange(e.target.value) }} style={fld}>
-                      {isAdmin && <option value="">— Select franchisee —</option>}
-                      {franchisees.map(function (f) {
+                    <SearchSelect
+                      value={schoolId && isAdmin ? schoolId : placerId}
+                      onChange={handleBillToPick}
+                      placeholder="Type a name or city to search…"
+                      options={franchisees.map(function (f) {
                         const isSelf = f.id === currentFranchiseeId
-                        return <option key={f.id} value={f.id}>[{f.tier}] {f.business_name}{isSelf && isMasterFr ? ' (you)' : ''}</option>
-                      })}
-                    </select>
+                        return { value: f.id, label: '[' + f.tier + '] ' + f.business_name + (isSelf && isMasterFr ? ' (you)' : ''), sublabel: f.city || '' }
+                      }).concat(allSchools.map(function (s) {
+                        const parent = franchisees.find(function (f) { return f.id === s.parent_id && f.tier === 'CF' })
+                        return parent ? { value: s.id, label: '[SCHOOL] ' + s.business_name, sublabel: 'via ' + parent.business_name + (s.city ? ' · ' + s.city : '') } : null
+                      }).filter(Boolean))}
+                    />
                     {selectedFr && (
                       <div style={{ marginTop: 6, font: '500 11px var(--font)', color: 'var(--text3)' }}>
                         {[selectedFr.city, selectedFr.state].filter(Boolean).join(', ')}
