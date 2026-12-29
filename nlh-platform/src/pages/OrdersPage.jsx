@@ -25,7 +25,6 @@ import { ConfirmDialog, PaymentFields, WhatsAppOptIn } from '../components/ui'
 import TierBadge from '../components/ui/TierBadge'
 import ReceiptsRegister from '../components/ReceiptsRegister'
 import { fmtMoney } from '../utils/format'
-import { orderItemGroups } from '../utils/certificateItems'
 
 // ── Phase 3 dual-write (see docs/transaction-model-migration-plan.md) ──────
 // Mirrors an order into transactions/transaction_items, keyed on the SAME id
@@ -2373,25 +2372,35 @@ export function InvoiceEditModal({ order, isAdmin, onClose, onSaved }) {
                               style={{ width: '100%', fontSize: 13 }}
                             >
                               <option value="">— Select SKU or item —</option>
-                              {(function () {
-                                // A school order can only order kits with an agreed rate for that school —
-                                // same restriction as placing it. Certificates are listed for every level.
-                                const list = orderItemGroups(isSchoolOrder ? allSkus.filter(function (sk) { return schoolRates[sk.id] }) : allSkus, allSkus, allItems)
+                              {Object.entries(
+                                // A school order can only order kits with an
+                                // agreed rate for that school — same restriction
+                                // as NewOrderModal's initial placement.
+                                (isSchoolOrder ? allSkus.filter(function (s) { return schoolRates[s.id] }) : allSkus)
+                                  .reduce(function (acc, s) {
+                                    const c = s.courses?.group_name || 'Other'
+                                    if (!acc[c]) acc[c] = []
+                                    acc[c].push(s)
+                                    return acc
+                                  }, {})
+                              ).map(function ([course, skus]) {
                                 return (
-                                  <>
-                                    {list.groups.map(function (g) {
-                                      return <optgroup key={g.course} label={g.course}>{g.options.map(function (o) { return <option key={o.value} value={o.value}>{o.label}</option> })}</optgroup>
+                                  <optgroup key={course} label={course}>
+                                    {skus.map(function (s) {
+                                      return <option key={s.id} value={'sku:' + s.id}>{s.level_name}</option>
                                     })}
-                                    {!isSchoolOrder && list.rest.length > 0 && (
-                                      <optgroup label="📦 Inventory items (individual)">
-                                        {list.rest.map(function (iv) {
-                                          return <option key={iv.id} value={'item:' + iv.id}>{iv.name}{iv.sell_price ? ' — ₹' + fmtAmt(iv.sell_price) : ''}</option>
-                                        })}
-                                      </optgroup>
-                                    )}
-                                  </>
+                                  </optgroup>
                                 )
-                              })()}
+                              })}
+                              {/* Raw inventory items aren't covered by school_sku_rates — a school
+                                  order can only carry priced kits, not individually-billed items. */}
+                              {!isSchoolOrder && allItems.length > 0 && (
+                                <optgroup label="📦 Inventory items (individual)">
+                                  {allItems.map(function (iv) {
+                                    return <option key={iv.id} value={'item:' + iv.id}>{iv.name}{iv.sell_price ? ' — ₹' + fmtAmt(iv.sell_price) : ''}</option>
+                                  })}
+                                </optgroup>
+                              )}
                             </select>
                           ) : (
                             <>
@@ -2990,23 +2999,20 @@ function NewOrderModal({ currentFranchiseeId, currentRole, isAdmin, onClose, onS
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 64px 96px 92px 30px', gap: 8, padding: '8px 12px', alignItems: 'center' }}>
                       <select value={line.item_id ? 'item:' + line.item_id : (line.sku_id ? 'sku:' + line.sku_id : '')} onChange={function (e) { updateLine(idx, 'sku_id', e.target.value) }} style={fldSm}>
                         <option value="">{isAdmin ? '— Select SKU or item —' : '— Select SKU —'}</option>
-                        {(function () {
-                          // A school order can only order kits with an agreed rate for that school;
-                          // certificates are listed under their course for every level.
-                          const list = orderItemGroups(schoolId ? visibleSkus.filter(function (sk) { return schoolRates[sk.id] }) : visibleSkus, allSkus, isAdmin ? allItems : [])
-                          return (
-                            <>
-                              {list.groups.map(function (g) {
-                                return <optgroup key={g.course} label={g.course}>{g.options.map(function (o) { return <option key={o.value} value={o.value}>{o.label}</option> })}</optgroup>
-                              })}
-                              {isAdmin && list.rest.length > 0 && (
-                                <optgroup label="📦 Inventory items (individual)">
-                                  {list.rest.map(function (iv) { return <option key={iv.id} value={'item:' + iv.id}>{iv.name}{iv.sell_price ? ' — ₹' + fmtAmt(iv.sell_price) : ''}</option> })}
-                                </optgroup>
-                              )}
-                            </>
-                          )
-                        })()}
+                        {Object.entries(
+                          // A school order can only order kits that have an agreed
+                          // rate for that school — ordering something with no
+                          // negotiated price makes no sense here.
+                          (schoolId ? visibleSkus.filter(function (s) { return schoolRates[s.id] }) : visibleSkus)
+                            .reduce(function (acc, s) { const c = s.courses?.group_name || 'Other'; if (!acc[c]) acc[c] = []; acc[c].push(s); return acc }, {})
+                        ).map(function ([course, skus]) {
+                          return <optgroup key={course} label={course}>{skus.map(function (s) { return <option key={s.id} value={'sku:' + s.id}>{s.level_name}</option> })}</optgroup>
+                        })}
+                        {isAdmin && allItems.length > 0 && (
+                          <optgroup label="📦 Inventory items (individual)">
+                            {allItems.map(function (iv) { return <option key={iv.id} value={'item:' + iv.id}>{iv.name}{iv.sell_price ? ' — ₹' + fmtAmt(iv.sell_price) : ''}</option> })}
+                          </optgroup>
+                        )}
                       </select>
                       <input type="number" min={1} value={line.qty} onChange={function (e) { updateLine(idx, 'qty', e.target.value) }} style={fldSm} />
                       <div style={{ position: 'relative' }}>
